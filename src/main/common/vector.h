@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <math.h>
 #include "common/maths.h"
 
 typedef union {
@@ -195,5 +196,23 @@ static inline float vector2Cross(const fpVector2_t *a, const fpVector2_t *b)
 static inline float vector2Dot(const fpVector2_t *a, const fpVector2_t *b)
 {
     return a->x * b->x + a->y * b->y;
+}
+
+static inline fpVector2_t *vector2Add(fpVector2_t *result, const fpVector2_t *a, const fpVector2_t *b)
+{
+    result->x = a->x + b->x;
+    result->y = a->y + b->y;
+    return result;
+}
+
+static inline fpVector2_t *vector2Rotate(fpVector2_t *result, const fpVector2_t *v, const float angle)
+{
+    fpVector2_t tmp;
+    const float cosA = cos_approx(angle);
+    const float sinA = sin_approx(angle);
+    tmp.x = v->x * cosA - v->y * sinA;
+    tmp.y = v->x * sinA + v->y * cosA;
+    *result = tmp;
+    return result;
 }
 

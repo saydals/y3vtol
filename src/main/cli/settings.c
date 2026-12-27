@@ -56,12 +56,14 @@
 #include "fc/rc_adjustments.h"
 #include "fc/rc_controls.h"
 
+#include "flight/autopilot.h"
 #include "flight/failsafe.h"
 #include "flight/gps_rescue.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
 #include "flight/pid.h"
 #include "flight/position.h"
+#include "flight/position_hold.h"
 #include "flight/rpm_filter.h"
 #include "flight/servos.h"
 #include "flight/vtol.h"
@@ -1790,6 +1792,20 @@ const clivalue_t valueTable[] = {
     { "vtol_mc2fw_tilt_ms",       VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_VTOL_CONFIG, offsetof(vtolConfig_t, mc2fw_tilt_ms) },
     { "vtol_fw2mc_tilt_ms",       VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_VTOL_CONFIG, offsetof(vtolConfig_t, fw2mc_tilt_ms) },
     { "vtol_mc2fw_motor_delay_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 5000 }, PG_VTOL_CONFIG, offsetof(vtolConfig_t, mc2fw_motor_delay_ms) },
+
+#ifdef USE_POSITION_HOLD
+// PG_POSHOLD_CONFIG (Tricopter only; Betaflight 2025.12.5)
+    { "pos_hold_without_mag",      VAR_UINT8  | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_CONFIG, offsetof(posHoldConfig_t, posHoldWithoutMag) },
+    { "pos_hold_deadband",         VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 50 }, PG_POSHOLD_CONFIG, offsetof(posHoldConfig_t, deadband) },
+
+// PG_AUTOPILOT (Position hold controller; Betaflight 2025.12.5)
+    { "ap_position_p",             VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_AUTOPILOT, offsetof(autopilotConfig_t, positionP) },
+    { "ap_position_i",             VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_AUTOPILOT, offsetof(autopilotConfig_t, positionI) },
+    { "ap_position_d",             VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_AUTOPILOT, offsetof(autopilotConfig_t, positionD) },
+    { "ap_position_a",             VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_AUTOPILOT, offsetof(autopilotConfig_t, positionA) },
+    { "ap_position_cutoff",        VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 10, 250 }, PG_AUTOPILOT, offsetof(autopilotConfig_t, positionCutoff) },
+    { "ap_max_angle",              VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 10, 70 }, PG_AUTOPILOT, offsetof(autopilotConfig_t, maxAngle) },
+#endif // USE_POSITION_HOLD
 
 // PG_MODE_ACTIVATION_CONFIG
 #if defined(USE_CUSTOM_BOX_NAMES)

@@ -129,6 +129,14 @@ FAST_CODE float pt3FilterApply(pt3Filter_t *filter, float input)
     return filter->state;
 }
 
+float pt1FilterGainFromDelay(float delay, float dT)
+{
+    if (delay <= 0.0f) {
+        return 1.0f;
+    }
+    return dT / (dT + delay);
+}
+
 
 // Biquad filter
 

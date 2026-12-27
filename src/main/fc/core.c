@@ -61,6 +61,8 @@
 
 #include "flight/failsafe.h"
 #include "flight/gps_rescue.h"
+#include "flight/position_hold.h"
+#include "flight/vtol.h"
 
 #if defined(USE_DYN_NOTCH_FILTER)
 #include "flight/dyn_notch_filter.h"
@@ -234,6 +236,7 @@ static bool accNeedsCalibration(void)
         if (isModeActivationConditionPresent(BOXANGLE) ||
             isModeActivationConditionPresent(BOXHORIZON) ||
             isModeActivationConditionPresent(BOXGPSRESCUE) ||
+            isModeActivationConditionPresent(BOXPOSHOLD) ||
             isModeActivationConditionPresent(BOXCAMSTAB) ||
             isModeActivationConditionPresent(BOXCALIB) ||
             isModeActivationConditionPresent(BOXACROTRAINER)) {
@@ -746,6 +749,7 @@ uint8_t calculateThrottlePercentAbs(void)
 }
 
 static bool airmodeIsActivated;
+static bool throttleRaised;
 
 bool isAirmodeActivated(void)
 {
@@ -779,6 +783,14 @@ bool processRx(timeUs_t currentTimeUs)
     const bool throttleActive = calculateThrottleStatus() != THROTTLE_LOW;
     const uint8_t throttlePercent = calculateThrottlePercentAbs();
     const bool launchControlActive = isLaunchControlActive();
+
+    if (ARMING_FLAG(ARMED)) {
+        if (throttleActive) {
+            throttleRaised = true;
+        }
+    } else {
+        throttleRaised = false;
+    }
 
     if (airmodeIsEnabled() && ARMING_FLAG(ARMED) && !launchControlActive) {
         // once throttle exceeds activate threshold, airmode latches active until disarm
@@ -969,8 +981,29 @@ void processRxModes(timeUs_t currentTimeUs)
         processRcAdjustments(currentControlRateProfile);
     }
 
+#ifdef USE_POSITION_HOLD
+    // Tricopter: 2025.12.5 pos hold; Fixed-wing: C-D shuttle (disabled during tilt transition / GPS Rescue)
+    if (ARMING_FLAG(ARMED)
+        && !vtolIsTiltTransitionActive()
+        && !FLIGHT_MODE(GPS_RESCUE_MODE)
+        && IS_RC_MODE_ACTIVE(BOXPOSHOLD)
+        && sensors(SENSOR_ACC)
+        && throttleRaised) {
+        if (!FLIGHT_MODE(POS_HOLD_MODE)) {
+            ENABLE_FLIGHT_MODE(POS_HOLD_MODE);
+        }
+    } else {
+        DISABLE_FLIGHT_MODE(POS_HOLD_MODE);
+    }
+#endif
+
     bool canUseHorizonMode = true;
-    if ((IS_RC_MODE_ACTIVE(BOXANGLE) || failsafeIsActive()) && (sensors(SENSOR_ACC))) {
+    if ((IS_RC_MODE_ACTIVE(BOXANGLE)
+        || failsafeIsActive()
+#ifdef USE_POSITION_HOLD
+        || FLIGHT_MODE(POS_HOLD_MODE)
+#endif
+        ) && (sensors(SENSOR_ACC))) {
         // bumpless transfer to Level mode
         canUseHorizonMode = false;
 
@@ -1002,7 +1035,7 @@ void processRxModes(timeUs_t currentTimeUs)
     }
 #endif
 
-    if (FLIGHT_MODE(ANGLE_MODE) || FLIGHT_MODE(HORIZON_MODE)) {
+    if (FLIGHT_MODE(ANGLE_MODE) || FLIGHT_MODE(HORIZON_MODE) || FLIGHT_MODE(POS_HOLD_MODE)) {
         LED1_ON;
         // increase frequency of attitude task to reduce drift when in angle or horizon mode
         rescheduleTask(TASK_ATTITUDE, TASK_PERIOD_HZ(acc.sampleRateHz / (float)imuConfig()->imu_process_denom));

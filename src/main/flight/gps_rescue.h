@@ -138,6 +138,24 @@ int32_t       gpsRescueFwGetBPointLat(void);
 int32_t       gpsRescueFwGetBPointLon(void);
 uint16_t      gpsRescueFwGetCurrentShuttleTrips(void);
 
+#ifdef USE_POSITION_HOLD
+// 고정익 Pos Hold 전용 C-D 셔틀 왕복 (레스큐 A-B와 독립 상태, 거리 파라미터 공유)
+void          gpsRescueFwPosHoldInit(void);
+void          gpsRescueFwPosHoldReset(void);
+void          gpsRescueFwPosHoldUpdate(bool active);
+bool          gpsRescueFwPosHoldIsControlOk(void);
+float         gpsRescueFwPosHoldGetAngle(int axis);       // centidegrees
+float         gpsRescueFwPosHoldGetYawRate(void);
+float         gpsRescueFwPosHoldGetThrottle(void);        // normalized 0.0 - 1.0
+float         gpsRescueFwPosHoldGetTargetAltitude(void);  // cm
+float         gpsRescueFwPosHoldGetTargetVelocity(void);  // cm/s
+int32_t       gpsRescueFwPosHoldGetTargetLat(void);
+int32_t       gpsRescueFwPosHoldGetTargetLon(void);
+uint32_t      gpsRescueFwPosHoldGetTargetDistance(void);  // cm
+int32_t       gpsRescueFwPosHoldGetTargetDirection(void); // centidegrees
+char          gpsRescueFwPosHoldGetTargetLabel(void);     // 'C' or 'D'
+#endif
+
 // 멀티콥터(트리콥터) 전용 레스큐 (gps_rescue_mc.c)
 void          gpsRescueMcInit(void);
 void          gpsRescueMcUpdate(void);

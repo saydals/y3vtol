@@ -87,6 +87,7 @@ COMMON_SRC = \
             fc/rc_modes.c \
             flight/position.c \
             flight/position_hold.c \
+            flight/autopilot.c \
             flight/failsafe.c \
             flight/gps_rescue.c \
             flight/gps_rescue_fw.c \

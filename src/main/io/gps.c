@@ -97,6 +97,8 @@ uint8_t GPS_svinfo_cno[GPS_SV_MAXSATS_M8N];
 
 static serialPort_t *gpsPort;
 static float gpsDataIntervalSeconds;
+static float gpsDataFrequencyHz = 10.0f;
+static uint16_t gpsDataStamp = 0;
 
 typedef struct gpsInitData_s {
     uint8_t index;
@@ -2609,6 +2611,22 @@ void GPS_distance_cm_bearing(int32_t *currentLat1, int32_t *currentLon1, int32_t
         *bearing += 36000;
 }
 
+void GPS_distance2d(const gpsLocation_t *from, const gpsLocation_t *to, fpVector2_t *distance)
+{
+    int32_t deltaLon = to->lon - from->lon;
+    // Handle crossing the 180 degree meridian without int32_t overflow
+    const int32_t deg180 = 180 * GPS_DEGREES_DIVIDER;
+    if (deltaLon > deg180) {
+        deltaLon -= deg180;
+        deltaLon -= deg180;
+    } else if (deltaLon <= -deg180) {
+        deltaLon += deg180;
+        deltaLon += deg180;
+    }
+    distance->x = (float)deltaLon * GPS_scaleLonDown * DISTANCE_BETWEEN_TWO_LONGITUDE_POINTS_AT_EQUATOR_IN_HUNDREDS_OF_KILOMETERS; // +East
+    distance->y = (float)(to->lat - from->lat) * DISTANCE_BETWEEN_TWO_LONGITUDE_POINTS_AT_EQUATOR_IN_HUNDREDS_OF_KILOMETERS;      // +North
+}
+
 void GPS_calculateDistanceAndDirectionToHome(void)
 {
     if (STATE(GPS_FIX_HOME)) {
@@ -2634,6 +2652,9 @@ void onGpsNewData(void)
     }
 
     gpsDataIntervalSeconds = gpsSol.navIntervalMs / 1000.0f;
+    const float clampedIntervalS = constrainf(gpsDataIntervalSeconds, 0.05f, 2.5f);
+    gpsDataFrequencyHz = 1.0f / clampedIntervalS;
+    gpsDataStamp++;
 
     GPS_calculateDistanceAndDirectionToHome();
     if (ARMING_FLAG(ARMED)) {
@@ -2658,9 +2679,23 @@ void gpsSetFixState(bool state)
     }
 }
 
+bool gpsHasNewData(uint16_t *stamp)
+{
+    if (*stamp != gpsDataStamp) {
+        *stamp = gpsDataStamp;
+        return true;
+    }
+    return false;
+}
+
 float getGpsDataIntervalSeconds(void)
 {
     return gpsDataIntervalSeconds;
+}
+
+float getGpsDataFrequencyHz(void)
+{
+    return gpsDataFrequencyHz;
 }
 
 baudRate_e getGpsPortActualBaudRateIndex(void)

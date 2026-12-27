@@ -771,6 +771,11 @@ FAST_CODE_NOINLINE void mixTable(timeUs_t currentTimeUs)
     if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
         throttle = gpsRescueGetThrottle();
     }
+#if defined(USE_POSITION_HOLD)
+    else if (FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing() && gpsRescueFwPosHoldIsControlOk()) {
+        throttle = gpsRescueFwPosHoldGetThrottle();
+    }
+#endif
 #endif
 
     motorMixRange = motorMixMax - motorMixMin;
@@ -795,7 +800,7 @@ FAST_CODE_NOINLINE void mixTable(timeUs_t currentTimeUs)
         && ARMING_FLAG(ARMED)
         && !mixerRuntime.feature3dEnabled
         && !airmodeEnabled
-        && !FLIGHT_MODE(GPS_RESCUE_MODE)   // disable motor_stop while GPS Rescue is active
+        && !FLIGHT_MODE(GPS_RESCUE_MODE | POS_HOLD_MODE)   // disable motor_stop while GPS Rescue / Pos Hold is active
         && (rcData[THROTTLE] < rxConfig()->mincheck)) {
         // motor_stop handling
         applyMotorStop();

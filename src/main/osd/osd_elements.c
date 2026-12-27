@@ -712,6 +712,21 @@ static void osdElementAltitude(osdElementParms_t *element)
             osdPrintFloat(targetBuff, '>', convertedTarget, "", decimalPlaces, false, unitSymbol);
             strcat(element->buff, targetBuff);
         } else
+#if defined(USE_POSITION_HOLD)
+        if (FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing() && gpsRescueFwPosHoldIsControlOk()) {
+            float currentAltMeters = getEstimatedAltitudeCm() / 100.0f;
+            float convertedCurrent = osdGetMetersToSelectedUnit(currentAltMeters);
+            float targetMeters = gpsRescueFwPosHoldGetTargetAltitude() / 100.0f;
+            float convertedTarget = osdGetMetersToSelectedUnit(targetMeters);
+            unsigned decimalPlaces = (element->type == OSD_ELEMENT_TYPE_2 ? 0 : 1);
+            const char unitSymbol = osdGetMetersToSelectedUnitSymbol();
+
+            osdPrintFloat(element->buff, SYM_ALTITUDE, convertedCurrent, "", decimalPlaces, true, SYM_NONE);
+            char targetBuff[12];
+            osdPrintFloat(targetBuff, '>', convertedTarget, "", decimalPlaces, false, unitSymbol);
+            strcat(element->buff, targetBuff);
+        } else
+#endif
 #endif
         {
             osdFormatAltitudeString(element->buff, getEstimatedAltitudeCm(), element->type);
@@ -1069,6 +1084,8 @@ static void osdElementFlymode(osdElementParms_t *element)
         strcpy(element->buff, "!FS!");
     } else if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
         strcpy(element->buff, "RESC");
+    } else if (FLIGHT_MODE(POS_HOLD_MODE)) {
+        strcpy(element->buff, "POSH");
     } else if (IS_RC_MODE_ACTIVE(BOXHEADFREE)) {
         strcpy(element->buff, "TRIM");
     } else if (FLIGHT_MODE(ANGLE_MODE)) {
@@ -1091,6 +1108,17 @@ static void osdElementReadyMode(osdElementParms_t *element)
         return;
     }
 
+#if defined(USE_GPS_RESCUE) && defined(USE_POSITION_HOLD)
+    if (FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing()) {
+        if (gpsRescueFwPosHoldIsControlOk()) {
+            tfp_sprintf(element->buff, "POS-%c", gpsRescueFwPosHoldGetTargetLabel());
+        } else {
+            strcpy(element->buff, "POS ERR");
+            element->attr = DISPLAYPORT_SEVERITY_WARNING;
+        }
+        return;
+    }
+#endif
 #ifdef USE_GPS_RESCUE
     const rescuePhase_e phase = gpsRescueGetPhase();
     if (phase != RESCUE_IDLE) {
@@ -1178,6 +1206,11 @@ static void osdElementGpsHomeDirection(osdElementParms_t *element)
             if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
                 direction = (int)(gpsRescueGetTargetDirection() / 10); // cd to dd
             }
+#if defined(USE_POSITION_HOLD)
+            else if (FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing() && gpsRescueFwPosHoldIsControlOk()) {
+                direction = (int)(gpsRescueFwPosHoldGetTargetDirection() / 10); // cd to dd
+            }
+#endif
 #endif
 #ifdef USE_GPS_LAP_TIMER
             // Override the "home" point to the start/finish location if the lap timer is running
@@ -1206,6 +1239,11 @@ static void osdElementGpsHomeDistance(osdElementParms_t *element)
         if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
             distance = (int)(gpsRescueGetTargetDistance() / 100); // cm to m
         }
+#if defined(USE_POSITION_HOLD)
+        else if (FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing() && gpsRescueFwPosHoldIsControlOk()) {
+            distance = (int)(gpsRescueFwPosHoldGetTargetDistance() / 100); // cm to m
+        }
+#endif
 #endif
 #ifdef USE_GPS_LAP_TIMER
         // Change the "home" point to the start/finish location if the lap timer is running
@@ -1244,6 +1282,19 @@ static void osdElementGpsCoordinate(osdElementParms_t *element)
             strcat(element->buff, targetValueStr);
         }
     }
+#if defined(USE_POSITION_HOLD)
+    else if (FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing() && gpsRescueFwPosHoldIsControlOk() && element->type != OSD_ELEMENT_TYPE_4) {
+        char targetValueStr[20];
+        int32_t targetValue = (coordinateType == GPS_LONGITUDE) ? gpsRescueFwPosHoldGetTargetLon() : gpsRescueFwPosHoldGetTargetLat();
+        osdFormatCoordinate(targetValueStr, targetValue, coordinateType, element->type, false);
+        if (strlen(element->buff) + strlen(targetValueStr) + 2 < OSD_ELEMENT_BUFFER_LENGTH) {
+            strcat(element->buff, ">");
+            char label[2] = { gpsRescueFwPosHoldGetTargetLabel(), '\0' };
+            strcat(element->buff, label);
+            strcat(element->buff, targetValueStr);
+        }
+    }
+#endif
 #endif
     if (STATE(GPS_FIX_EVER) && !STATE(GPS_FIX)) {
         SET_BLINK(element->item); // blink if we had a fix but have since lost it
@@ -1286,6 +1337,12 @@ static void osdElementGpsSpeed(osdElementParms_t *element)
             int32_t targetSpeed = osdGetSpeedToSelectedUnit((int32_t)gpsRescueGetTargetVelocity());
             tfp_sprintf(element->buff, "%c%3d>%d%c", SYM_SPEED, speed, targetSpeed, osdGetSpeedToSelectedUnitSymbol());
         } else
+#if defined(USE_POSITION_HOLD)
+        if (FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing() && gpsRescueFwPosHoldIsControlOk()) {
+            int32_t targetSpeed = osdGetSpeedToSelectedUnit((int32_t)gpsRescueFwPosHoldGetTargetVelocity());
+            tfp_sprintf(element->buff, "%c%3d>%d%c", SYM_SPEED, speed, targetSpeed, osdGetSpeedToSelectedUnitSymbol());
+        } else
+#endif
 #endif
         {
             tfp_sprintf(element->buff, "%c%3d%c", SYM_SPEED, speed, osdGetSpeedToSelectedUnitSymbol());
@@ -1770,6 +1827,11 @@ static void osdElementThrottlePosition(osdElementParms_t *element)
     if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
         throttlePercent = lrintf(gpsRescueGetThrottle() * 100.0f);
     }
+#if defined(USE_POSITION_HOLD)
+    else if (FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing() && gpsRescueFwPosHoldIsControlOk()) {
+        throttlePercent = lrintf(gpsRescueFwPosHoldGetThrottle() * 100.0f);
+    }
+#endif
 #endif
     tfp_sprintf(element->buff, "%c%3d", SYM_THR, throttlePercent);
 }

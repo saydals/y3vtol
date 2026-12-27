@@ -56,6 +56,9 @@
 #include "sensors/acceleration.h"
 
 #include "gps_rescue.h"
+#ifdef USE_POSITION_HOLD
+#include "flight/position_hold.h"
+#endif
 
 #define GPS_RESCUE_MAX_YAW_RATE              180
 #define ATTAIN_ALT_TIMEOUT_US                3000000
@@ -255,6 +258,10 @@ void gpsRescueFwInit(void)
     cutoffHz *= 4.0f;
     gain = pt3FilterGain(cutoffHz, rescueState.sensor.gpsRescueTaskIntervalSeconds);
     pt3FilterInit(&velocityUpsampleLpf, gain);
+
+#ifdef USE_POSITION_HOLD
+    gpsRescueFwPosHoldInit();
+#endif
 }
 
 void gpsRescueFwNewGpsData(void)
@@ -1216,5 +1223,311 @@ bool gpsRescueFwDisableMag(void) { return !(gpsRescueConfig()->useMag && rescueS
 #endif
 
 uint16_t gpsRescueFwGetCurrentShuttleTrips(void) { return (uint16_t)currentShuttleTrips; }
+
+#ifdef USE_POSITION_HOLD
+
+// Fixed-wing Position Hold: infinite C-D shuttle between activation point (C)
+// and a point (D) located shuttleDistance meters toward GPS_home.
+// Keeps state completely separate from Rescue's A-B shuttle while reusing
+// the same PID Profile 3 parameters and guidance/altitude/throttle math.
+typedef struct fwPosHoldState_s {
+    bool active;
+    bool controlOk;
+    bool targetD;
+    gpsLocation_t pointC;
+    gpsLocation_t pointD;
+    int32_t targetLat;
+    int32_t targetLon;
+    uint32_t distanceToTargetCm;
+    int32_t directionToTargetCd;
+    float targetAltitudeCm;
+    float targetVelocityCmS;
+    float absErrorAngle;
+    float angle[ANGLE_INDEX_COUNT]; // centidegrees
+    float yawRate;
+    float lastYawRate;
+    float throttlePwm;
+    float velocityIterm;
+    float altitudePitchIterm;
+    float yawHeadingIterm;
+    float prevAltM;
+    bool prevAltMInitialized;
+    float smoothedPitch;
+    bool smoothedPitchInitialized;
+    float cpaDistToTargetCm;
+    bool cpaWasClosing;
+    int8_t turnDirectionSign;
+    float dt;
+    pt2Filter_t throttleDLpf;
+    pt1Filter_t velocityDLpf;
+    pt3Filter_t velocityUpsampleLpf;
+} fwPosHoldState_t;
+
+static fwPosHoldState_t fwPosHold;
+
+static void fwPosHoldResetRuntime(void)
+{
+    fwPosHold.targetD = false;
+    fwPosHold.targetLat = 0;
+    fwPosHold.targetLon = 0;
+    fwPosHold.distanceToTargetCm = 0;
+    fwPosHold.directionToTargetCd = 0;
+    fwPosHold.absErrorAngle = 0.0f;
+    fwPosHold.angle[AI_ROLL] = 0.0f;
+    fwPosHold.angle[AI_PITCH] = 0.0f;
+    fwPosHold.yawRate = 0.0f;
+    fwPosHold.lastYawRate = 0.0f;
+    fwPosHold.throttlePwm = (float)gpsRescueConfig()->throttleHover;
+    fwPosHold.velocityIterm = 0.0f;
+    fwPosHold.altitudePitchIterm = 0.0f;
+    fwPosHold.yawHeadingIterm = 0.0f;
+    fwPosHold.prevAltM = 0.0f;
+    fwPosHold.prevAltMInitialized = false;
+    fwPosHold.smoothedPitch = 0.0f;
+    fwPosHold.smoothedPitchInitialized = false;
+    fwPosHold.cpaDistToTargetCm = GPS_RESCUE_CPA_UNINITIALIZED;
+    fwPosHold.cpaWasClosing = false;
+    fwPosHold.turnDirectionSign = 0;
+}
+
+void gpsRescueFwPosHoldInit(void)
+{
+    fwPosHold.active = false;
+    fwPosHold.controlOk = false;
+    fwPosHold.dt = HZ_TO_INTERVAL(POSHOLD_TASK_RATE_HZ);
+
+    float cutoffHz = positionConfig()->altitude_d_lpf / 100.0f;
+    pt2FilterInit(&fwPosHold.throttleDLpf, pt2FilterGain(cutoffHz, fwPosHold.dt));
+
+    cutoffHz = gpsRescueConfig()->pitchCutoffHz / 100.0f;
+    pt1FilterInit(&fwPosHold.velocityDLpf, pt1FilterGain(cutoffHz, fwPosHold.dt));
+
+    pt3FilterInit(&fwPosHold.velocityUpsampleLpf, pt3FilterGain(cutoffHz * 4.0f, fwPosHold.dt));
+    fwPosHoldResetRuntime();
+}
+
+void gpsRescueFwPosHoldReset(void)
+{
+    fwPosHold.active = false;
+    fwPosHold.controlOk = false;
+    fwPosHoldResetRuntime();
+}
+
+static void fwPosHoldInitCDPoints(void)
+{
+    fwPosHold.pointC = gpsSol.llh;
+
+    const int32_t dLat = GPS_home[0] - fwPosHold.pointC.lat;
+    const int32_t dLon = GPS_home[1] - fwPosHold.pointC.lon;
+
+    const float latDegF = (float)fwPosHold.pointC.lat * 1e-7f;
+    const float cosLat = fmaxf(fabsf(cosf(DEGREES_TO_RADIANS(latDegF))), 0.01f);
+
+    const float dLonMeter = (float)dLon * 111111.0f * cosLat / 1e7f;
+    const float dLatMeter = (float)dLat * 111111.0f / 1e7f;
+
+    const float angleToHomeRad = atan2f(dLonMeter, dLatMeter);
+    const float distM = (shuttleDistance > 0.0f) ? shuttleDistance : 50.0f;
+
+    const int32_t latOffset = (int32_t)(cosf(angleToHomeRad) * distM / 111111.0f * 1e7f);
+    const int32_t lonOffset = (int32_t)(sinf(angleToHomeRad) * distM / (111111.0f * cosLat) * 1e7f);
+
+    fwPosHold.pointD.lat = fwPosHold.pointC.lat + latOffset;
+    fwPosHold.pointD.lon = fwPosHold.pointC.lon + lonOffset;
+    fwPosHold.pointD.altCm = fwPosHold.pointC.altCm;
+
+    fwPosHold.targetD = true;
+    fwPosHold.targetAltitudeCm = getAltitude();
+    fwPosHold.targetVelocityCmS = (float)gpsRescueConfig()->groundSpeedCmS;
+    fwPosHold.cpaDistToTargetCm = GPS_RESCUE_CPA_UNINITIALIZED;
+    fwPosHold.cpaWasClosing = false;
+    fwPosHold.turnDirectionSign = 0;
+}
+
+static float fwPosHoldSmartHeadingError(float currentError)
+{
+    const float absError = fabsf(currentError);
+
+    if (fwPosHold.turnDirectionSign == 0 && absError > HEADING_LATCH_ON_DEG) {
+        fwPosHold.turnDirectionSign = (currentError > 0.0f) ? 1 : -1;
+    }
+    if (fwPosHold.turnDirectionSign != 0 && absError < HEADING_LATCH_OFF_DEG) {
+        fwPosHold.turnDirectionSign = 0;
+    }
+    if (fwPosHold.turnDirectionSign != 0) {
+        if (fwPosHold.turnDirectionSign == 1 && currentError < -HEADING_LATCH_OFF_DEG) {
+            return currentError + 360.0f;
+        } else if (fwPosHold.turnDirectionSign == -1 && currentError > HEADING_LATCH_OFF_DEG) {
+            return currentError - 360.0f;
+        }
+    }
+    return currentError;
+}
+
+void gpsRescueFwPosHoldUpdate(bool active)
+{
+    if (!active) {
+        if (fwPosHold.active || fwPosHold.controlOk) {
+            gpsRescueFwPosHoldReset();
+        }
+        return;
+    }
+
+    if (!gpsIsHealthy() || !STATE(GPS_FIX) || !STATE(GPS_FIX_HOME)) {
+        fwPosHold.controlOk = false;
+        fwPosHold.angle[AI_ROLL] = 0.0f;
+        fwPosHold.angle[AI_PITCH] = 0.0f;
+        fwPosHold.yawRate = 0.0f;
+        return;
+    }
+
+    if (!fwPosHold.active || !fwPosHold.controlOk) {
+        updateRescueParams();
+        fwPosHoldResetRuntime();
+        fwPosHoldInitCDPoints();
+        fwPosHold.active = true;
+        fwPosHold.controlOk = true;
+    }
+
+    // Target C or D
+    fwPosHold.targetLat = fwPosHold.targetD ? fwPosHold.pointD.lat : fwPosHold.pointC.lat;
+    fwPosHold.targetLon = fwPosHold.targetD ? fwPosHold.pointD.lon : fwPosHold.pointC.lon;
+
+    GPS_distance_cm_bearing(&gpsSol.llh.lat, &gpsSol.llh.lon,
+                            &fwPosHold.targetLat, &fwPosHold.targetLon,
+                            &fwPosHold.distanceToTargetCm, &fwPosHold.directionToTargetCd);
+
+    const float bearingToTarget = (float)fwPosHold.directionToTargetCd / 100.0f;
+    const float currentTrackDeg = gpsSol.groundCourse / 10.0f;
+    float error = currentTrackDeg - bearingToTarget;
+    if (error > 180.0f) {
+        error -= 360.0f;
+    } else if (error <= -180.0f) {
+        error += 360.0f;
+    }
+    error = fwPosHoldSmartHeadingError(error);
+    const float absError = fabsf(error);
+    fwPosHold.absErrorAngle = absError;
+
+    // CPA touch check toggles infinitely between C and D
+    if (fwCPATouchCheck((float)fwPosHold.distanceToTargetCm,
+                        GPS_RESCUE_TOUCH_ACTIVATION_CM,
+                        GPS_RESCUE_TOUCH_PROXIMITY_CM,
+                        &fwPosHold.cpaDistToTargetCm,
+                        &fwPosHold.cpaWasClosing)) {
+        fwPosHold.yawHeadingIterm = 0.0f;
+        fwPosHold.turnDirectionSign = 0;
+        fwPosHold.targetD = !fwPosHold.targetD;
+    }
+
+    // Roll bank guidance (matches RESCUE_SHUTTLE)
+    const float bankLimit = (float)gpsRescueConfig()->bankLimit;
+    const float targetBankDeg = constrainf(-(error * sbankGain), -bankLimit, bankLimit);
+    fwPosHold.angle[AI_ROLL] = targetBankDeg * 100.0f;
+
+    // Coordinated yaw rate (matches RESCUE_SHUTTLE)
+    float yawCmd = 0.0f;
+    if (absError < HEADING_HYST_LOW_DEG && fwPosHold.turnDirectionSign == 0) {
+        const float errorBoost = constrainf(1.0f + (absError / HEADING_HYST_LOW_DEG), 1.0f, 2.0f);
+        const float yawP = error * gpsRescueConfig()->yawP * errorBoost / 10.0f;
+        fwPosHold.yawHeadingIterm += gpsRescueConfig()->yawP * 0.05f * error * fwPosHold.dt;
+        fwPosHold.yawHeadingIterm = constrainf(fwPosHold.yawHeadingIterm, -YAW_I_LIMIT, YAW_I_LIMIT);
+        yawCmd = (yawP + fwPosHold.yawHeadingIterm) * headingYawGain;
+    } else if (absError >= HEADING_HYST_HIGH_DEG || fwPosHold.turnDirectionSign != 0) {
+        fwPosHold.yawHeadingIterm = 0.0f;
+        yawCmd = -(attitude.values.roll / 10.0f * bankYawGain * 3.0f);
+    } else {
+        fwPosHold.yawHeadingIterm = 0.0f;
+        yawCmd = 0.0f;
+    }
+    yawCmd = constrainf(yawCmd, -GPS_RESCUE_MAX_YAW_RATE, GPS_RESCUE_MAX_YAW_RATE) * GET_DIRECTION(rcControlsConfig()->yaw_control_reversed);
+    fwPosHold.yawRate = fwPosHold.lastYawRate * 0.7f + yawCmd * 0.3f;
+    fwPosHold.lastYawRate = fwPosHold.yawRate;
+
+    // Altitude hold pitch (matches RESCUE_SHUTTLE)
+    const float currentAltCm = getAltitude();
+    const float currentRollDeg = fabsf(attitude.values.roll / 10.0f);
+    const bool descentAllowed = (absError < 45.0f) || (currentRollDeg < gpsRescueConfig()->descentBankLimit);
+    float altErrM = constrainf((currentAltCm - fwPosHold.targetAltitudeCm) * 0.01f, -ALT_ERR_LIMIT_SHUTTLE_M, ALT_ERR_LIMIT_SHUTTLE_M);
+    const float pTerm = altHoldGain * altErrM * 200.0f;
+
+    const float currentAltM = currentAltCm * 0.01f;
+    if (!fwPosHold.prevAltMInitialized) {
+        fwPosHold.prevAltM = currentAltM;
+        fwPosHold.prevAltMInitialized = true;
+    }
+    const float climbRateM = constrainf((currentAltM - fwPosHold.prevAltM) / fmaxf(fwPosHold.dt, 0.01f), -10.0f, 10.0f);
+    fwPosHold.prevAltM = currentAltM;
+
+    const float damping = climbRateM * 100.0f;
+    const float bankFF = fmaxf(-(currentRollDeg * sbankPitchGain / 2.0f), BANK_FF_MAX_DEG) * 100.0f;
+
+    if (fabsf(altErrM) > ALT_DEADBAND_M) {
+        fwPosHold.altitudePitchIterm += altErrM * fwPosHold.dt;
+    }
+    fwPosHold.altitudePitchIterm = constrainf(fwPosHold.altitudePitchIterm, -ALT_I_LIMIT, ALT_I_LIMIT);
+
+    const float outputMin = -MAX_PITCH_SHUTTLE_DEG * 100.0f;
+    const float outputMax = descentAllowed ? (MAX_PITCH_SHUTTLE_DEG * 100.0f) : 0.0f;
+
+    float piOutput = pTerm + (fwPosHold.altitudePitchIterm * 100.0f);
+    if (piOutput < outputMin) {
+        if (pTerm > outputMin) {
+            fwPosHold.altitudePitchIterm = (outputMin - pTerm) / 100.0f;
+        }
+        piOutput = outputMin;
+    } else if (piOutput > outputMax) {
+        if (pTerm < outputMax) {
+            fwPosHold.altitudePitchIterm = (outputMax - pTerm) / 100.0f;
+        }
+        piOutput = outputMax;
+    }
+    fwPosHold.altitudePitchIterm = constrainf(fwPosHold.altitudePitchIterm, -ALT_I_LIMIT, ALT_I_LIMIT);
+
+    const float rawPitchLimited = constrainf(piOutput + bankFF + damping, outputMin, outputMax);
+    const float targetFinalPitch = (midPitch * 100.0f) + rawPitchLimited;
+
+    if (!fwPosHold.smoothedPitchInitialized) {
+        fwPosHold.smoothedPitch = constrainf((midPitch * 100.0f) + (attitude.values.pitch * 10.0f), outputMin, outputMax);
+        fwPosHold.smoothedPitchInitialized = true;
+    }
+    const float alpha = (2.0f * M_PIf * fwPosHold.dt * 2.0f) / (2.0f * M_PIf * fwPosHold.dt * 2.0f + 1.0f);
+    fwPosHold.smoothedPitch += alpha * (targetFinalPitch - fwPosHold.smoothedPitch);
+    fwPosHold.angle[AI_PITCH] = fwPosHold.smoothedPitch;
+
+    // Velocity-maintaining throttle (matches RESCUE_SHUTTLE)
+    const float groundSpeedCmS = fmaxf(0.0f, pt3FilterApply(&fwPosHold.velocityUpsampleLpf, (float)gpsSol.groundSpeed));
+    const float velocityError = fwPosHold.targetVelocityCmS - groundSpeedCmS;
+    const float filteredVelocityError = pt1FilterApply(&fwPosHold.velocityDLpf, velocityError);
+    const float proportional = VELOCITY_KP * filteredVelocityError;
+
+    const float throttleHover = (float)gpsRescueConfig()->throttleHover;
+    const float throttleMax = (float)gpsRescueConfig()->throttleMax;
+    const float iLimit = fmaxf(fabsf((throttleMax - 150.0f) - throttleHover), 50.0f);
+    fwPosHold.velocityIterm = constrainf(fwPosHold.velocityIterm + VELOCITY_KI * velocityError * fwPosHold.dt, -iLimit, iLimit);
+
+    const float throttleCmd = throttleHover + proportional + fwPosHold.velocityIterm;
+    const float hoverMin = fmaxf(throttleHover - 150.0f, (float)(gpsRescueConfig()->throttleMin + 10));
+    const float hoverMax = fminf(throttleHover + 300.0f, throttleMax - 100.0f);
+    fwPosHold.throttlePwm = pt2FilterApply(&fwPosHold.throttleDLpf, constrainf(throttleCmd, hoverMin, hoverMax));
+}
+
+bool gpsRescueFwPosHoldIsControlOk(void) { return fwPosHold.active && fwPosHold.controlOk; }
+float gpsRescueFwPosHoldGetAngle(int axis) { return (axis >= 0 && axis < ANGLE_INDEX_COUNT) ? fwPosHold.angle[axis] : 0.0f; }
+float gpsRescueFwPosHoldGetYawRate(void) { return fwPosHold.yawRate; }
+float gpsRescueFwPosHoldGetThrottle(void)
+{
+    const float cmd = scaleRangef(fwPosHold.throttlePwm, MAX(rxConfig()->mincheck, PWM_RANGE_MIN), PWM_RANGE_MAX, 0.0f, 1.0f);
+    return constrainf(cmd, 0.0f, 1.0f);
+}
+float gpsRescueFwPosHoldGetTargetAltitude(void) { return fwPosHold.targetAltitudeCm; }
+float gpsRescueFwPosHoldGetTargetVelocity(void) { return fwPosHold.targetVelocityCmS; }
+int32_t gpsRescueFwPosHoldGetTargetLat(void) { return fwPosHold.targetLat; }
+int32_t gpsRescueFwPosHoldGetTargetLon(void) { return fwPosHold.targetLon; }
+uint32_t gpsRescueFwPosHoldGetTargetDistance(void) { return fwPosHold.distanceToTargetCm; }
+int32_t gpsRescueFwPosHoldGetTargetDirection(void) { return fwPosHold.directionToTargetCd; }
+char gpsRescueFwPosHoldGetTargetLabel(void) { return fwPosHold.targetD ? 'D' : 'C'; }
+
+#endif // USE_POSITION_HOLD
 
 #endif /* USE_GPS_RESCUE */

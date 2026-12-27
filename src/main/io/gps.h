@@ -25,6 +25,7 @@
 
 #include "common/axis.h"
 #include "common/time.h"
+#include "common/vector.h"
 
 #include "io/serial.h"
 
@@ -416,6 +417,9 @@ void onGpsNewData(void);
 void GPS_reset_home_position(void);
 void GPS_calc_longitude_scaling(int32_t lat);
 void GPS_distance_cm_bearing(int32_t *currentLat1, int32_t *currentLon1, int32_t *destinationLat2, int32_t *destinationLon2, uint32_t *dist, int32_t *bearing);
+void GPS_distance2d(const gpsLocation_t *from, const gpsLocation_t *to, fpVector2_t *distance);
 void gpsSetFixState(bool state);
+bool gpsHasNewData(uint16_t *stamp);
 float getGpsDataIntervalSeconds(void);      // sends GPS Nav Data interval to GPS Rescue
+float getGpsDataFrequencyHz(void);
 baudRate_e getGpsPortActualBaudRateIndex(void);

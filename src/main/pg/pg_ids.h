@@ -83,6 +83,7 @@
 #define PG_VTX_IO_CONFIG 57
 #define PG_GPS_LAP_TIMER 58
 // PG ID 59 is reserved (former Bird Flap configuration).
+#define PG_AUTOPILOT 60
 
 // Driver configuration
 #define PG_DRIVER_PWM_RX_CONFIG 100 // does not exist in betaflight
@@ -158,7 +159,8 @@
 #define PG_MSP_CONFIG               557
 #define PG_SOFTSERIAL_PIN_CONFIG    558
 #define PG_VTOL_CONFIG              560
-#define PG_BETAFLIGHT_END           560
+#define PG_POSHOLD_CONFIG           561
+#define PG_BETAFLIGHT_END           561
 
 
 // OSD configuration (subject to change)

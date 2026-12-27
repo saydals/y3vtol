@@ -649,6 +649,13 @@ FAST_CODE void processRcCommand(void)
                 rcDeflectionAbs[axis] = 0;
             } else
 #endif
+#if defined(USE_POSITION_HOLD) && defined(USE_GPS_RESCUE)
+            if ((axis == FD_YAW) && FLIGHT_MODE(POS_HOLD_MODE) && isFixedWing() && gpsRescueFwPosHoldIsControlOk()) {
+                angleRate = gpsRescueFwPosHoldGetYawRate();
+                rcDeflection[axis] = 0;
+                rcDeflectionAbs[axis] = 0;
+            } else
+#endif
             {
                 // scale rcCommandf to range [-1.0, 1.0]
                 float rcCommandf;

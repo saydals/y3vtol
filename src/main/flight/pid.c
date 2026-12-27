@@ -46,9 +46,11 @@
 #include "fc/rc_controls.h"
 #include "fc/runtime_config.h"
 
+#include "flight/autopilot.h"
 #include "flight/gps_rescue.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/position_hold.h"
 #include "flight/rpm_filter.h"
 
 #include "io/gps.h"
@@ -355,7 +357,7 @@ pidLevel(int axis, const pidProfile_t *pidProfile,
   // Applies only to axes that are in Angle mode
   // We now use Acro Rates, transformed into the range +/- 1, to provide
   // setpoints
-  const float angleLimit = pidProfile->angle_limit;
+  float angleLimit = pidProfile->angle_limit;
   float angleFeedforward = 0.0f;
   // if user changes rates profile, update the max setpoint for angle mode
   const float maxSetpointRateInv = 1.0f / getMaxRcRate(axis);
@@ -379,6 +381,28 @@ pidLevel(int axis, const pidProfile_t *pidProfile,
       gpsRescueAngle[axis] / 100.0f; // Angle is in centidegrees, stepped on
                                      // roll at 10Hz but not on pitch
 #endif
+#ifdef USE_POSITION_HOLD
+  if (FLIGHT_MODE(POS_HOLD_MODE)) {
+    if (isFixedWing()) {
+#ifdef USE_GPS_RESCUE
+      if (gpsRescueFwPosHoldIsControlOk()) {
+        angleFeedforward = 0.0f;
+        angleTarget = gpsRescueFwPosHoldGetAngle(axis) / 100.0f; // centidegrees -> degrees
+        angleLimit = 85.0f;
+      }
+#endif
+    } else {
+      angleFeedforward = 0.0f; // avoid PT3 lag carrying recent stick input into hold
+      if (isAutopilotInControl()) {
+        angleTarget = autopilotAngle[axis]; // degrees
+        angleLimit = 85.0f;
+      } else {
+        // Limit pilot requested angle to half maxAngle while adjusting target
+        angleLimit = fminf(0.5f * autopilotConfig()->maxAngle, angleLimit);
+      }
+    }
+  }
+#endif
   const float currentAngle = (attitude.raw[axis] - angleTrim->raw[axis]) /
                              10.0f; // stepped at 500hz with some 4ms flat spots
   const float errorAngle = angleTarget - currentAngle;
@@ -393,7 +417,7 @@ pidLevel(int axis, const pidProfile_t *pidProfile,
       pidRuntime.angleTarget[axis == FD_ROLL ? FD_PITCH : FD_ROLL]));
   sinAngle *= (axis == FD_ROLL) ? -1.0f : 1.0f; // must be negative for Roll
   const float earthRefGain =
-      FLIGHT_MODE(GPS_RESCUE_MODE) ? 1.0f : pidRuntime.angleEarthRef;
+      FLIGHT_MODE(GPS_RESCUE_MODE | POS_HOLD_MODE) ? 1.0f : pidRuntime.angleEarthRef;
   angleRate += pidRuntime.angleYawSetpoint * sinAngle * earthRefGain;
   pidRuntime.angleTarget[axis] =
       angleTarget; // set target for alternate axis to current axis, for use in
@@ -404,7 +428,7 @@ pidLevel(int axis, const pidProfile_t *pidProfile,
   // ATTITUDE_CUTOFF_HZ, currently 50hz, so GPS roll may be a bit steppy
   angleRate = pt3FilterApply(&pidRuntime.attitudeFilter[axis], angleRate);
 
-  if (FLIGHT_MODE(ANGLE_MODE) || FLIGHT_MODE(GPS_RESCUE_MODE)) {
+  if (FLIGHT_MODE(ANGLE_MODE | GPS_RESCUE_MODE | POS_HOLD_MODE)) {
     currentPidSetpoint = angleRate;
   } else {
     // can only be HORIZON mode - crossfade Angle rate and Acro rate
@@ -550,7 +574,7 @@ applyAcroTrainer(int axis, const rollAndPitchTrims_t *angleTrim,
   float ret = setPoint;
 
   if (!FLIGHT_MODE(ANGLE_MODE) && !FLIGHT_MODE(HORIZON_MODE) &&
-      !FLIGHT_MODE(GPS_RESCUE_MODE)) {
+      !FLIGHT_MODE(GPS_RESCUE_MODE) && !FLIGHT_MODE(POS_HOLD_MODE)) {
     bool resetIterm = false;
     float projectedAngle = 0;
     const int setpointSign = acroTrainerSign(setPoint);
@@ -915,7 +939,7 @@ void FAST_CODE pidController(const pidProfile_t *pidProfile,
 
   const bool gpsRescueIsActive = FLIGHT_MODE(GPS_RESCUE_MODE);
   levelMode_e levelMode;
-  if (FLIGHT_MODE(ANGLE_MODE) || FLIGHT_MODE(HORIZON_MODE) ||
+  if (FLIGHT_MODE(ANGLE_MODE | HORIZON_MODE | POS_HOLD_MODE) ||
       gpsRescueIsActive) {
     if (pidRuntime.levelRaceMode && !gpsRescueIsActive) {
       levelMode = LEVEL_MODE_R;
@@ -1020,7 +1044,7 @@ void FAST_CODE pidController(const pidProfile_t *pidProfile,
         // pitch and roll code cost is 107 cycles when earthRef enabled, 20
         // otherwise, nearly all in cos_approx
         const float earthRefGain =
-            FLIGHT_MODE(GPS_RESCUE_MODE) ? 1.0f : pidRuntime.angleEarthRef;
+            FLIGHT_MODE(GPS_RESCUE_MODE | POS_HOLD_MODE) ? 1.0f : pidRuntime.angleEarthRef;
         if (earthRefGain) {
           pidRuntime.angleYawSetpoint = currentPidSetpoint;
           float maxAngleTargetAbs =

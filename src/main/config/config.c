@@ -53,6 +53,7 @@
 #include "flight/mixer.h"
 #include "flight/pid.h"
 #include "flight/pid_init.h"
+#include "flight/position_hold.h"
 #include "flight/rpm_filter.h"
 #include "flight/servos.h"
 #include "flight/vtol.h"
@@ -908,6 +909,9 @@ void changePidProfile(uint8_t pidProfileIndex)
         pidResetIterm();
 #ifdef USE_GPS_RESCUE
         gpsRescueNotifyModeChange();
+#endif
+#ifdef USE_POSITION_HOLD
+        positionHoldNotifyModeChange();
 #endif
     } else {
         loadPidProfile();
