@@ -126,7 +126,8 @@ void gpsRescueMcInit(void)
     gain = pt2FilterGain(cutoffHz, rescueState.sensor.gpsRescueTaskIntervalSeconds);
     pt2FilterInit(&throttleDLpf, gain);
 
-    cutoffHz = gpsRescueConfig()->pitchCutoffHz / 100.0f;
+    // Both controllers initialize at boot, regardless of the selected profile.
+    cutoffHz = gpsRescueConfigs(VTOL_PROFILE_TRICOPTER)->pitchCutoffHz / 100.0f;
     rescueState.intent.velocityPidCutoff = cutoffHz;
     rescueState.intent.velocityPidCutoffModifier = 1.0f;
     gain = pt1FilterGain(cutoffHz, 1.0f);

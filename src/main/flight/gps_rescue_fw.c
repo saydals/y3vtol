@@ -251,7 +251,8 @@ void gpsRescueFwInit(void)
     gain = pt2FilterGain(cutoffHz, rescueState.sensor.gpsRescueTaskIntervalSeconds);
     pt2FilterInit(&throttleDLpf, gain);
 
-    cutoffHz = gpsRescueConfig()->pitchCutoffHz / 100.0f;
+    // Both controllers initialize at boot, regardless of the selected profile.
+    cutoffHz = gpsRescueConfigs(VTOL_PROFILE_AIRPLANE)->pitchCutoffHz / 100.0f;
     gain = pt1FilterGain(cutoffHz, rescueState.sensor.gpsRescueTaskIntervalSeconds);
     pt1FilterInit(&velocityDLpf, gain);
 
@@ -1299,7 +1300,7 @@ void gpsRescueFwPosHoldInit(void)
     float cutoffHz = positionConfig()->altitude_d_lpf / 100.0f;
     pt2FilterInit(&fwPosHold.throttleDLpf, pt2FilterGain(cutoffHz, fwPosHold.dt));
 
-    cutoffHz = gpsRescueConfig()->pitchCutoffHz / 100.0f;
+    cutoffHz = gpsRescueConfigs(VTOL_PROFILE_AIRPLANE)->pitchCutoffHz / 100.0f;
     pt1FilterInit(&fwPosHold.velocityDLpf, pt1FilterGain(cutoffHz, fwPosHold.dt));
 
     pt3FilterInit(&fwPosHold.velocityUpsampleLpf, pt3FilterGain(cutoffHz * 4.0f, fwPosHold.dt));

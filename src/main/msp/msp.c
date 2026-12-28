@@ -1068,6 +1068,77 @@ static bool mspCommonProcessOutCommand(int16_t cmdMSP, sbuf_t *dst, mspPostProce
     return true;
 }
 
+#ifdef USE_GPS_RESCUE
+// V1: version, capabilities, then 60 little-endian uint16 values. Only expose
+// fields consumed by each vehicle. Never select a profile (this moves servos).
+enum { Y3_RESCUE_VERSION = 1, Y3_RESCUE_WORDS = 60 };
+#ifdef USE_MAG
+#define Y3_RESCUE_FLAGS 1
+#else
+#define Y3_RESCUE_FLAGS 0
+#endif
+
+static bool y3RescueFields(sbuf_t *stream, bool reading, bool apply)
+{
+    // Use one wire layout for encode, validation and commit. Validate the entire
+    // request before changing either vehicle or the wing tuning slots.
+#define FIELD(slot, low, high) do { \
+    if (reading) { \
+        const int value = sbufReadU16(stream); \
+        if (value < (low) || value > (high)) { return false; } \
+        if (apply) { (slot) = value; } \
+    } else { \
+        sbufWriteU16(stream, (slot)); \
+    } \
+} while (0)
+    for (unsigned i = 0; i < VTOL_PROFILE_COUNT; i++) {
+        gpsRescueConfig_t *cfg = gpsRescueConfigsMutable(i);
+        FIELD(cfg->minSats, 5, 50);
+        FIELD(cfg->allowArmingWithoutFix, 0, 1);
+        FIELD(cfg->useMag, 0, 1);
+        FIELD(cfg->altitudeMode, 0, 2);
+        FIELD(cfg->initialClimbM, 0, 100);
+        FIELD(cfg->returnAltitudeM, 5, 1000);
+        FIELD(cfg->groundSpeedCmS, 0, 3000);
+        FIELD(cfg->maxRescueAngle, 30, 60);
+        FIELD(cfg->descentDistanceM, 10, 500);
+        FIELD(cfg->throttleMin, 1000, 2000);
+        FIELD(cfg->throttleHover, 1000, 2000);
+        FIELD(cfg->throttleMax, 1000, 2000);
+        FIELD(cfg->yawP, 0, 255);
+        FIELD(cfg->pitchCutoffHz, 10, 255);
+        FIELD(cfg->disarmThreshold, 1, 250);
+    }
+    gpsRescueConfig_t *fw = gpsRescueConfigsMutable(VTOL_PROFILE_AIRPLANE);
+    FIELD(fw->bankLimit, 30, 90);
+    FIELD(fw->descentBankLimit, 15, 45);
+    gpsRescueConfig_t *mc = gpsRescueConfigsMutable(VTOL_PROFILE_TRICOPTER);
+    FIELD(mc->minStartDistM, 10, 30);
+    FIELD(mc->sanityChecks, 0, 2);
+    FIELD(mc->ascendRate, 50, 2500);
+    FIELD(mc->descendRate, 25, 500);
+    FIELD(mc->targetLandingAltitudeM, 1, 15);
+    FIELD(mc->rollMix, 0, 250);
+    FIELD(mc->imuYawGain, 5, 20);
+    FIELD(mc->throttleP, 0, 255);
+    FIELD(mc->throttleI, 0, 255);
+    FIELD(mc->throttleD, 0, 255);
+    FIELD(mc->velP, 0, 255);
+    FIELD(mc->velI, 0, 255);
+    FIELD(mc->velD, 0, 255);
+    pidProfile_t *wing = pidProfilesMutable(2);
+    for (unsigned axis = PID_ROLL; axis <= PID_YAW; axis++) {
+        FIELD(wing->pid[axis].P, 0, PID_GAIN_MAX);
+        FIELD(wing->pid[axis].I, 0, PID_GAIN_MAX);
+        FIELD(wing->pid[axis].D, 0, PID_GAIN_MAX);
+        FIELD(wing->pid[axis].F, 0, F_GAIN_MAX);
+        FIELD(wing->d_min[axis], 0, D_MIN_GAIN_MAX);
+    }
+#undef FIELD
+    return true;
+}
+#endif
+
 static bool mspProcessOutCommand(mspDescriptor_t srcDesc, int16_t cmdMSP, sbuf_t *dst)
 {
     bool unsupportedCommand = false;
@@ -1537,6 +1608,11 @@ case MSP_NAME:
         break;
 
 #ifdef USE_GPS_RESCUE
+    case MSP2_Y3_RESCUE:
+        sbufWriteU8(dst, Y3_RESCUE_VERSION);
+        sbufWriteU8(dst, Y3_RESCUE_FLAGS);
+        y3RescueFields(dst, false, false);
+        break;
     case MSP_GPS_RESCUE:
         sbufWriteU16(dst, gpsRescueConfig()->maxRescueAngle);
         sbufWriteU16(dst, gpsRescueConfig()->returnAltitudeM);
@@ -2867,6 +2943,18 @@ static mspResult_e mspProcessInCommand(mspDescriptor_t srcDesc, int16_t cmdMSP, 
 
 #ifdef USE_GPS
 #ifdef USE_GPS_RESCUE
+    case MSP2_SET_Y3_RESCUE: {
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 2 + 2 * Y3_RESCUE_WORDS
+            || sbufReadU8(src) != Y3_RESCUE_VERSION || sbufReadU8(src) != Y3_RESCUE_FLAGS) {
+            return MSP_RESULT_ERROR;
+        }
+        sbuf_t check = *src;
+        if (!y3RescueFields(&check, true, false) || sbufBytesRemaining(&check)) {
+            return MSP_RESULT_ERROR;
+        }
+        y3RescueFields(src, true, true);
+        break;
+    }
     case MSP_SET_GPS_RESCUE:
         gpsRescueConfigMutable()->maxRescueAngle = sbufReadU16(src);
         gpsRescueConfigMutable()->returnAltitudeM = sbufReadU16(src);
