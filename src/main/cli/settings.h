@@ -146,6 +146,9 @@ typedef enum {
     TABLE_SWITCH_MODE,
 #endif
     TABLE_TRIM_DIRECTION,
+#ifdef USE_TELEMETRY_CRSF
+    TABLE_CRSF_TELEMETRY_MODE,
+#endif
     LOOKUP_TABLE_COUNT
 } lookupTableIndex_e;
 

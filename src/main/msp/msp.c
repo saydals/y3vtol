@@ -1613,6 +1613,13 @@ case MSP_NAME:
         sbufWriteU8(dst, Y3_RESCUE_FLAGS);
         y3RescueFields(dst, false, false);
         break;
+#ifdef USE_TELEMETRY_CRSF
+    case MSP2_Y3_CRSF_TELEMETRY:
+        sbufWriteU8(dst, telemetryConfig()->crsf_telemetry_mode);
+        sbufWriteU16(dst, telemetryConfig()->crsf_telemetry_link_rate);
+        sbufWriteU16(dst, telemetryConfig()->crsf_telemetry_link_ratio);
+        break;
+#endif
     case MSP_GPS_RESCUE:
         sbufWriteU16(dst, gpsRescueConfig()->maxRescueAngle);
         sbufWriteU16(dst, gpsRescueConfig()->returnAltitudeM);
@@ -2955,6 +2962,23 @@ static mspResult_e mspProcessInCommand(mspDescriptor_t srcDesc, int16_t cmdMSP, 
         y3RescueFields(src, true, true);
         break;
     }
+#ifdef USE_TELEMETRY_CRSF
+    case MSP2_SET_Y3_CRSF_TELEMETRY: {
+        if (sbufBytesRemaining(src) < 5) {
+            return MSP_RESULT_ERROR;
+        }
+        const uint8_t mode = sbufReadU8(src);
+        const uint16_t rate = sbufReadU16(src);
+        const uint16_t ratio = sbufReadU16(src);
+        if (mode > CRSF_TELEMETRY_MODE_LEGACY || rate < 50 || rate > 1000 || ratio < 2 || ratio > 128) {
+            return MSP_RESULT_ERROR;
+        }
+        telemetryConfigMutable()->crsf_telemetry_mode = mode;
+        telemetryConfigMutable()->crsf_telemetry_link_rate = rate;
+        telemetryConfigMutable()->crsf_telemetry_link_ratio = ratio;
+        break;
+    }
+#endif
     case MSP_SET_GPS_RESCUE:
         gpsRescueConfigMutable()->maxRescueAngle = sbufReadU16(src);
         gpsRescueConfigMutable()->returnAltitudeM = sbufReadU16(src);

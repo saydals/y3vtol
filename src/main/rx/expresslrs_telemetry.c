@@ -53,6 +53,9 @@ typedef enum {
     CRSF_FRAME_BATTERY_SENSOR_INDEX,
     CRSF_FRAME_ATTITUDE_INDEX,
     CRSF_FRAME_FLIGHT_MODE_INDEX,
+    CRSF_FRAME_BARO_ALTITUDE_INDEX,
+    CRSF_FRAME_RPM_INDEX,
+    CRSF_FRAME_TEMP_INDEX,
     CRSF_FRAME_PAYLOAD_TYPES_COUNT //should be last
 } frameTypeIndex_e;
 
@@ -60,7 +63,10 @@ static crsfFrameType_e payloadTypes[] = {
     CRSF_FRAMETYPE_GPS,
     CRSF_FRAMETYPE_BATTERY_SENSOR,
     CRSF_FRAMETYPE_ATTITUDE,
-    CRSF_FRAMETYPE_FLIGHT_MODE
+    CRSF_FRAMETYPE_FLIGHT_MODE,
+    CRSF_FRAMETYPE_BARO_ALTITUDE,
+    CRSF_FRAMETYPE_RPM,
+    CRSF_FRAMETYPE_TEMP
 };
 
 STATIC_UNIT_TESTED uint8_t tlmSensors = 0;
@@ -338,6 +344,15 @@ void initTelemetry(void)
         tlmSensors |= BIT(CRSF_FRAME_GPS_INDEX);
     }
 #endif
+    if (telemetryConfig()->crsf_telemetry_mode == CRSF_TELEMETRY_MODE_LEGACY) {
+        if (telemetryIsSensorEnabled(SENSOR_ALTITUDE | SENSOR_VARIO)) {
+            tlmSensors |= BIT(CRSF_FRAME_BARO_ALTITUDE_INDEX);
+        }
+        tlmSensors |= BIT(CRSF_FRAME_RPM_INDEX);
+        if (telemetryIsSensorEnabled(SENSOR_TEMPERATURE)) {
+            tlmSensors |= BIT(CRSF_FRAME_TEMP_INDEX);
+        }
+    }
 
     telemetrySenderResetState();
 #ifdef USE_MSP_OVER_TELEMETRY

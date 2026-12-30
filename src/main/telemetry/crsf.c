@@ -21,6 +21,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include <math.h>
 
 #include "platform.h"
 
@@ -42,6 +43,7 @@
 #include "common/time.h"
 #include "common/utils.h"
 
+#include "drivers/dshot.h"
 #include "drivers/nvic.h"
 #include "drivers/persistent.h"
 
@@ -49,6 +51,7 @@
 #include "fc/runtime_config.h"
 
 #include "flight/imu.h"
+#include "flight/mixer.h"
 #include "flight/position.h"
 
 #include "io/displayport_crsf.h"
@@ -61,7 +64,9 @@
 #include "rx/crsf.h"
 #include "rx/crsf_protocol.h"
 
+#include "sensors/adcinternal.h"
 #include "sensors/battery.h"
+#include "sensors/esc_sensor.h"
 #include "sensors/sensors.h"
 
 #include "telemetry/telemetry.h"
@@ -80,6 +85,16 @@
 static bool crsfTelemetryEnabled;
 static bool deviceInfoReplyPending;
 static uint8_t crsfFrame[CRSF_FRAME_SIZE_MAX];
+
+static float crsfTelemetryRateBucket;
+static float crsfTelemetryRateQuanta;
+static timeUs_t crsfTelemetryUpdateTime;
+
+static inline size_t crsfLinkFrameSlots(size_t bytes)
+{
+    // Telemetry data is sent in 5 byte slots, with 1 slot overhead (matches Rotorflight)
+    return (bytes + 9) / 5;
+}
 
 #if defined(USE_MSP_OVER_TELEMETRY)
 typedef struct mspBuffer_s {
@@ -220,8 +235,10 @@ static void crsfFinalize(sbuf_t *dst)
 {
     crc8_dvb_s2_sbuf_append(dst, &crsfFrame[2]); // start at byte 2, since CRC does not include device address and frame length
     sbufSwitchToReader(dst, crsfFrame);
+    const size_t frameLength = sbufBytesRemaining(dst);
     // write the telemetry frame to the receiver.
-    crsfRxWriteTelemetryData(sbufPtr(dst), sbufBytesRemaining(dst));
+    crsfRxWriteTelemetryData(sbufPtr(dst), frameLength);
+    crsfTelemetryRateBucket -= crsfLinkFrameSlots(frameLength);
 }
 
 /*
@@ -282,6 +299,111 @@ void crsfFrameBatterySensor(sbuf_t *dst)
     sbufWriteU8(dst, (mAhDrawn >> 8));
     sbufWriteU8(dst, (uint8_t)mAhDrawn);
     sbufWriteU8(dst, batteryRemainingPercentage);
+}
+
+/*
+0x09 Barometric altitude & vertical speed
+Payload:
+uint16_t    Altitude (decimeters + 10000dm if MSB==0, or meters | 0x8000 if MSB==1)
+int16_t     Vertical speed (cm/s, linear 16-bit for packet length 6)
+*/
+void crsfFrameBaroAltitude(sbuf_t *dst)
+{
+    sbufWriteU8(dst, CRSF_FRAME_BARO_ALTITUDE_PAYLOAD_SIZE + CRSF_FRAME_LENGTH_TYPE_CRC);
+    sbufWriteU8(dst, CRSF_FRAMETYPE_BARO_ALTITUDE);
+
+    const int32_t altitudeCm = getEstimatedAltitudeCm();
+    const int32_t altitudeDm = altitudeCm / 10;
+    uint16_t altitudePacked;
+    if (altitudeDm >= -10000 && altitudeDm <= 22767) {
+        altitudePacked = (uint16_t)(altitudeDm + 10000);
+    } else {
+        const int32_t altitudeM = constrain(altitudeCm / 100, 0, 32767);
+        altitudePacked = (uint16_t)(altitudeM | 0x8000);
+    }
+    sbufWriteU16BigEndian(dst, altitudePacked);
+
+#ifdef USE_VARIO
+    const int16_t vario = getEstimatedVario();
+#else
+    const int16_t vario = 0;
+#endif
+    sbufWriteU16BigEndian(dst, (uint16_t)vario);
+}
+
+static int32_t getCrsfMotorRpm(uint8_t motorIndex)
+{
+    if (motorIndex >= getMotorCount()) {
+        return 0;
+    }
+#ifdef USE_DSHOT_TELEMETRY
+    if (useDshotTelemetry) {
+        return constrain(lrintf(getDshotRpm(motorIndex)), 0, 0x7FFFFF);
+    }
+#endif
+#ifdef USE_ESC_SENSOR
+    if (featureIsEnabled(FEATURE_ESC_SENSOR)) {
+        const escSensorData_t *escData = getEscSensorData(motorIndex);
+        if (escData && escData->dataAge < ESC_DATA_INVALID) {
+            return constrain(lrintf(erpmToRpm(escData->rpm)), 0, 0x7FFFFF);
+        }
+    }
+#endif
+    return 0;
+}
+
+/*
+0x0C RPM
+Payload:
+uint8_t     RPM source ID (0)
+int24_t     RPM 1 (Main = Motor 1, index 0)
+int24_t     RPM 2 (Tail = Motor 3, index 2)
+*/
+void crsfFrameRpm(sbuf_t *dst)
+{
+    const int32_t mainRpm = getCrsfMotorRpm(0); // Motor 1
+    const int32_t tailRpm = getCrsfMotorRpm(2); // Motor 3
+
+    sbufWriteU8(dst, CRSF_FRAME_RPM_PAYLOAD_SIZE + CRSF_FRAME_LENGTH_TYPE_CRC);
+    sbufWriteU8(dst, CRSF_FRAMETYPE_RPM);
+    sbufWriteU8(dst, 0); // source ID
+    sbufWriteU8(dst, (mainRpm >> 16) & 0xFF);
+    sbufWriteU8(dst, (mainRpm >> 8) & 0xFF);
+    sbufWriteU8(dst, mainRpm & 0xFF);
+    sbufWriteU8(dst, (tailRpm >> 16) & 0xFF);
+    sbufWriteU8(dst, (tailRpm >> 8) & 0xFF);
+    sbufWriteU8(dst, tailRpm & 0xFF);
+}
+
+static int16_t getCrsfTemperatureDeciC(void)
+{
+#ifdef USE_ESC_SENSOR
+    if (featureIsEnabled(FEATURE_ESC_SENSOR)) {
+        const escSensorData_t *escData = getEscSensorData(ESC_SENSOR_COMBINED);
+        if (escData && escData->dataAge < ESC_DATA_INVALID) {
+            return (int16_t)escData->temperature * 10;
+        }
+    }
+#endif
+#ifdef USE_ADC_INTERNAL
+    return getCoreTemperatureCelsius() * 10;
+#else
+    return 0;
+#endif
+}
+
+/*
+0x0D Temperature
+Payload:
+uint8_t     Temperature source ID (0)
+int16_t     Temperature 1 (0.1 deg C)
+*/
+void crsfFrameTemp(sbuf_t *dst)
+{
+    sbufWriteU8(dst, CRSF_FRAME_TEMP_PAYLOAD_SIZE + CRSF_FRAME_LENGTH_TYPE_CRC);
+    sbufWriteU8(dst, CRSF_FRAMETYPE_TEMP);
+    sbufWriteU8(dst, 0); // source ID
+    sbufWriteU16BigEndian(dst, (uint16_t)getCrsfTemperatureDeciC());
 }
 
 /*
@@ -375,8 +497,10 @@ void crsfFrameFlightMode(sbuf_t *dst)
     sbufWriteU8(dst, 0);
     sbufWriteU8(dst, CRSF_FRAMETYPE_FLIGHT_MODE);
 
-    // Acro is the default mode
-    const char *flightMode = "ACRO";
+    const bool legacyMode = (telemetryConfig()->crsf_telemetry_mode == CRSF_TELEMETRY_MODE_LEGACY);
+
+    // Default mode ("NORMAL" maps to READY / ARMING on Devo8S in LEGACY mode)
+    const char *flightMode = legacyMode ? "NORMAL" : "ACRO";
 
 #if defined(USE_GPS)
     if (!ARMING_FLAG(ARMED) && featureIsEnabled(FEATURE_GPS) && (!STATE(GPS_FIX) || !STATE(GPS_FIX_HOME))) {
@@ -395,12 +519,12 @@ void crsfFrameFlightMode(sbuf_t *dst)
         flightMode = "STAB";
     } else if (FLIGHT_MODE(HORIZON_MODE)) {
         flightMode = "HOR";
-    } else if (airmodeIsEnabled()) {
+    } else if (!legacyMode && airmodeIsEnabled()) {
         flightMode = "AIR";
     }
 
     sbufWriteString(dst, flightMode);
-    if (!ARMING_FLAG(ARMED)) {
+    if (legacyMode ? ARMING_FLAG(ARMED) : !ARMING_FLAG(ARMED)) {
         sbufWriteU8(dst, '*');
     }
     sbufWriteU8(dst, '\0');     // zero-terminate string
@@ -622,12 +746,15 @@ typedef enum {
     CRSF_FRAME_BATTERY_SENSOR_INDEX,
     CRSF_FRAME_FLIGHT_MODE_INDEX,
     CRSF_FRAME_GPS_INDEX,
+    CRSF_FRAME_BARO_ALTITUDE_INDEX,
+    CRSF_FRAME_RPM_INDEX,
+    CRSF_FRAME_TEMP_INDEX,
     CRSF_FRAME_HEARTBEAT_INDEX,
     CRSF_SCHEDULE_COUNT_MAX
 } crsfFrameTypeIndex_e;
 
 static uint8_t crsfScheduleCount;
-static uint8_t crsfSchedule[CRSF_SCHEDULE_COUNT_MAX];
+static uint16_t crsfSchedule[CRSF_SCHEDULE_COUNT_MAX];
 
 #if defined(USE_MSP_OVER_TELEMETRY)
 
@@ -664,7 +791,7 @@ static void processCrsf(void)
 
     static uint8_t crsfScheduleIndex = 0;
 
-    const uint8_t currentSchedule = crsfSchedule[crsfScheduleIndex];
+    const uint16_t currentSchedule = crsfSchedule[crsfScheduleIndex];
 
     sbuf_t crsfPayloadBuf;
     sbuf_t *dst = &crsfPayloadBuf;
@@ -692,6 +819,21 @@ static void processCrsf(void)
         crsfFinalize(dst);
     }
 #endif
+    if (currentSchedule & BIT(CRSF_FRAME_BARO_ALTITUDE_INDEX)) {
+        crsfInitializeFrame(dst);
+        crsfFrameBaroAltitude(dst);
+        crsfFinalize(dst);
+    }
+    if (currentSchedule & BIT(CRSF_FRAME_RPM_INDEX)) {
+        crsfInitializeFrame(dst);
+        crsfFrameRpm(dst);
+        crsfFinalize(dst);
+    }
+    if (currentSchedule & BIT(CRSF_FRAME_TEMP_INDEX)) {
+        crsfInitializeFrame(dst);
+        crsfFrameTemp(dst);
+        crsfFinalize(dst);
+    }
 
 #if defined(USE_CRSF_V3)
     if (currentSchedule & BIT(CRSF_FRAME_HEARTBEAT_INDEX)) {
@@ -760,6 +902,15 @@ void initCrsfTelemetry(void)
         crsfSchedule[index++] = BIT(CRSF_FRAME_GPS_INDEX);
     }
 #endif
+    if (telemetryConfig()->crsf_telemetry_mode == CRSF_TELEMETRY_MODE_LEGACY) {
+        if (telemetryIsSensorEnabled(SENSOR_ALTITUDE | SENSOR_VARIO)) {
+            crsfSchedule[index++] = BIT(CRSF_FRAME_BARO_ALTITUDE_INDEX);
+        }
+        crsfSchedule[index++] = BIT(CRSF_FRAME_RPM_INDEX);
+        if (telemetryIsSensorEnabled(SENSOR_TEMPERATURE)) {
+            crsfSchedule[index++] = BIT(CRSF_FRAME_TEMP_INDEX);
+        }
+    }
 
 #if defined(USE_CRSF_V3)
     while (index < (CRSF_CYCLETIME_US / CRSF_TELEMETRY_FRAME_INTERVAL_MAX_US) && index < CRSF_SCHEDULE_COUNT_MAX) {
@@ -769,6 +920,12 @@ void initCrsfTelemetry(void)
 #endif
 
     crsfScheduleCount = (uint8_t)index;
+
+    const uint16_t linkRate = telemetryConfig()->crsf_telemetry_link_rate ? telemetryConfig()->crsf_telemetry_link_rate : 250;
+    const uint16_t linkRatio = telemetryConfig()->crsf_telemetry_link_ratio ? telemetryConfig()->crsf_telemetry_link_ratio : 8;
+    crsfTelemetryRateQuanta = (float)linkRate / ((float)linkRatio * 1000000.0f);
+    crsfTelemetryRateBucket = 0.0f;
+    crsfTelemetryUpdateTime = micros();
 
 #if defined(USE_CRSF_CMS_TELEMETRY)
     crsfDisplayportRegister();
@@ -832,8 +989,6 @@ void crsfProcessCommand(uint8_t *frameStart)
  */
 void handleCrsfTelemetry(timeUs_t currentTimeUs)
 {
-    static uint32_t crsfLastCycleTime;
-
     if (!crsfTelemetryEnabled) {
         return;
     }
@@ -844,6 +999,12 @@ void handleCrsfTelemetry(timeUs_t currentTimeUs)
     }
 #endif
 
+    // Update token bucket pacing to match ELRS link rate & telemetry ratio
+    const timeDelta_t delta = cmpTimeUs(currentTimeUs, crsfTelemetryUpdateTime);
+    crsfTelemetryUpdateTime = currentTimeUs;
+    crsfTelemetryRateBucket += crsfTelemetryRateQuanta * delta;
+    crsfTelemetryRateBucket = constrainf(crsfTelemetryRateBucket, -25.0f, 1.0f);
+
     // Give the receiver a chance to send any outstanding telemetry data.
     // This needs to be done at high frequency, to enable the RX to send the telemetry frame
     // in between the RX frames.
@@ -853,7 +1014,6 @@ void handleCrsfTelemetry(timeUs_t currentTimeUs)
 #if defined(USE_MSP_OVER_TELEMETRY)
     if (mspReplyPending) {
         mspReplyPending = handleCrsfMspFrameBuffer(&crsfSendMspResponse);
-        crsfLastCycleTime = currentTimeUs; // reset telemetry timing due to ad-hoc request
         return;
     }
 #endif
@@ -865,7 +1025,6 @@ void handleCrsfTelemetry(timeUs_t currentTimeUs)
         crsfFrameDeviceInfo(dst);
         crsfFinalize(dst);
         deviceInfoReplyPending = false;
-        crsfLastCycleTime = currentTimeUs; // reset telemetry timing due to ad-hoc request
         return;
     }
 
@@ -877,7 +1036,6 @@ void handleCrsfTelemetry(timeUs_t currentTimeUs)
         crsfInitializeFrame(dst);
         crsfFrameDisplayPortClear(dst);
         crsfFinalize(dst);
-        crsfLastCycleTime = currentTimeUs;
         return;
     }
 
@@ -910,17 +1068,13 @@ void handleCrsfTelemetry(timeUs_t currentTimeUs)
             batchIndex++;
             batchLastTimeUs = currentTimeUs;
 
-            crsfLastCycleTime = currentTimeUs;
-
             return;
         }
     }
 #endif
 
-    // Actual telemetry data only needs to be sent at a low frequency, ie 10Hz
-    // Spread out scheduled frames evenly so each frame is sent at the same frequency.
-    if (currentTimeUs >= crsfLastCycleTime + (CRSF_CYCLETIME_US / crsfScheduleCount)) {
-        crsfLastCycleTime = currentTimeUs;
+    // Pace scheduled telemetry frames according to ELRS link rate and telemetry ratio
+    if (crsfScheduleCount > 0 && crsfTelemetryRateBucket >= 0.0f) {
         processCrsf();
     }
 }
@@ -959,6 +1113,15 @@ int getCrsfFrame(uint8_t *frame, crsfFrameType_e frameType)
         crsfFrameGps(sbuf);
         break;
 #endif
+    case CRSF_FRAMETYPE_BARO_ALTITUDE:
+        crsfFrameBaroAltitude(sbuf);
+        break;
+    case CRSF_FRAMETYPE_RPM:
+        crsfFrameRpm(sbuf);
+        break;
+    case CRSF_FRAMETYPE_TEMP:
+        crsfFrameTemp(sbuf);
+        break;
 #if defined(USE_MSP_OVER_TELEMETRY)
     case CRSF_FRAMETYPE_DEVICE_INFO:
         crsfFrameDeviceInfo(sbuf);

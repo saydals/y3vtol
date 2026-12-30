@@ -71,6 +71,11 @@ typedef enum {
     SENSOR_ALL             = (1 << 21) - 1,
 } sensor_e;
 
+typedef enum {
+    CRSF_TELEMETRY_MODE_NATIVE = 0,
+    CRSF_TELEMETRY_MODE_LEGACY
+} crsfTelemetryMode_e;
+
 typedef struct telemetryConfig_s {
     int16_t gpsNoFixLatitude;
     int16_t gpsNoFixLongitude;
@@ -85,6 +90,9 @@ typedef struct telemetryConfig_s {
     uint8_t flysky_sensors[IBUS_SENSOR_COUNT];
     uint16_t mavlink_mah_as_heading_divisor;
     uint32_t disabledSensors; // bit flags
+    uint8_t crsf_telemetry_mode;
+    uint16_t crsf_telemetry_link_rate;
+    uint16_t crsf_telemetry_link_ratio;
 } telemetryConfig_t;
 
 PG_DECLARE(telemetryConfig_t, telemetryConfig);
