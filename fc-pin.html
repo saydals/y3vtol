@@ -146,6 +146,7 @@ footer{max-width:1340px;margin:0 auto;padding:14px 16px 26px;color:#5a6a7d;font-
 .tbl-toolbar .lbl{font-size:12px;color:var(--muted);font-weight:700}
 .tbl-toolbar .chk{margin-left:auto}
 .ds-note{padding:8px 14px;font-size:11.5px;color:var(--muted);border-bottom:1px solid var(--border)}
+#addNote{color:var(--warn)}
 tr.port-row.m td{color:var(--motor)} tr.port-row.s td{color:var(--servo)}
 select.pinsel,select.dmasel{font-family:var(--mono);font-size:12px;padding:4px 6px}
 select.pinsel{min-width:76px;font-weight:700;color:#9fe8ff}
@@ -251,6 +252,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
           <span class="tag" id="pinTag"></span>
           <button class="btn warn" type="button" id="resort">↕ 재정렬</button>
         </div>
+        <div class="ds-note" id="addNote" hidden></div>
         <div class="ds-note" id="dsNote"></div>
         <div class="tbl-wrap"><table class="pins" id="pinTable"></table></div>
       </div>
@@ -493,79 +495,157 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     return list.sort(function (a, b) { return cmpFunc(a.key, b.key); });
   }
 
-  /* 모든 타이머 사용 핀의 AF / DMA 옵션 결정: 덤프·사용자 선택 우선, 나머지는 충돌 회피 */
+  /* ================================================================
+   * 조합 탐색기 — 타이머를 쓰는 핀 전체의 AF(타이머)·DMA 조합을 찾는다
+   *  하드 제약 : ① 같은 타이머 채널은 한 곳만(Betaflight timerAllocate이 두 번째 할당을 거부)
+   *              ② 모터·서보·LED·주파수 입력은 서로 다른 타이머(시간베이스를 다시 씀)
+   *  평가(사전순): DMA가 필요한 기능(MOTOR·LED_STRIP)이 서로 다른 스트림을 갖는 수,
+   *                덤프·사용자가 고른 AF를 그대로 유지하는 핀 수  (keptFirst면 둘의 우선순위를 바꿈)
+   * ================================================================ */
+  function needDma(k) { var n = nameOf(k); return n === 'MOTOR' || n === 'LED_STRIP'; }
+
+  /* 한 핀의 선택지: [{af, timer, dma:[{idx, stream}]}] — 선호 AF·DMA를 앞으로 */
+  function userOptions(DATA, mcuId, u, p, onlyAf) {
+    var afs = afOptions(DATA, mcuId, u.pin, u.key).filter(function (af) { return onlyAf == null || af === onlyAf; });
+    if (p && p.af != null) afs.sort(function (a, b) { return (b === p.af) - (a === p.af); });
+    return afs.map(function (af) {
+      var dma = (D(DATA, mcuId, u.pin)[af] || []).map(function (s, i) { return { idx: i, stream: stream(s) }; });
+      if (p && p.af === af && p.dma != null && dma[p.dma]) dma.unshift(dma.splice(p.dma, 1)[0]);
+      return { af: af, timer: T(DATA, mcuId, u.pin)[af], dma: dma };
+    });
+  }
+
+  /* 증가 경로 매칭: cand[i] = i번째 자동 핀이 쓸 수 있는 스트림, owner = {스트림: 핀 번호}(-1 = 고정 핀이 이미 씀)
+   * only(u)가 참인 핀을 먼저 매칭한다. 반환 pick = {핀 번호: 스트림} */
+  function matchStreams(cand, owner, only) {
+    function aug(u, seen) {
+      for (var i = 0; i < cand[u].length; i++) {
+        var s = cand[u][i].stream;
+        if (seen[s]) continue;
+        seen[s] = true;
+        if (owner[s] === undefined || (owner[s] >= 0 && aug(owner[s], seen))) { owner[s] = u; return true; }
+      }
+      return false;
+    }
+    var has = {}, u, s, pick = {};
+    for (s in owner) if (owner[s] >= 0) has[owner[s]] = true;
+    function pass(filter) { for (u = 0; u < cand.length; u++) { if (has[u] || (filter && !filter(u))) continue; if (aug(u, {})) has[u] = true; } }
+    pass(only); pass(null);
+    for (s in owner) if (owner[s] >= 0) pick[owner[s]] = s;
+    return pick;
+  }
+
+  /* users 전체에 대한 최적 조합. pref = {핀: {af, dma}}, fixed = {핀: af}(바꾸지 않는 핀),
+   * required = DMA 스트림을 반드시 가져야 하는 핀 번호 목록
+   * 평가(사전순): 필수 핀이 모두 스트림을 얻었나 → (keptFirst ? AF 유지 수, DMA 일치 수 : DMA 일치 수, AF 유지 수)
+   * 반환 { valid: 하드 제약을 만족하는 조합이 하나라도 있나, reqOk: 필수 핀 모두 스트림 확보,
+   *       matched: DMA 일치 수, kept: AF 유지 수, needCount, keptMax, opts, sel: 핀마다 선택한 선택지 번호,
+   *       dma: 핀마다 고른 DMA 번호, anyDma: 어떤 조합에서든 채널 DMA가 있는 핀 } */
+  function plan(DATA, mcuId, users, pref, fixed, budget, keptFirst, required) {
+    var n = users.length, opts = [], need = [], order = [], i;
+    for (i = 0; i < n; i++) {
+      opts[i] = userOptions(DATA, mcuId, users[i], pref[users[i].pin], fixed[users[i].pin]);
+      need[i] = needDma(users[i].key);
+      order.push(i);
+    }
+    /* 선택지가 적은 핀부터(가지치기) */
+    order.sort(function (a, b) { return opts[a].length - opts[b].length; });
+    var needCount = need.filter(Boolean).length, keptMax = 0;
+    for (i = 0; i < n; i++) {
+      var p0 = pref[users[i].pin];
+      if (fixed[users[i].pin] == null && p0 && p0.af != null && opts[i].some(function (o) { return o.af === p0.af; })) keptMax++;
+    }
+    var req = {}; (required || []).forEach(function (i) { req[i] = true; });
+    var rank = function (r, m, k) { return [r, keptFirst ? k : m, keptFirst ? m : k]; };   /* 사전순 점수 */
+    var top = rank(1, needCount, keptMax);                                                    /* 가능한 최고 점수 */
+    var better = function (a, b) { for (var q = 0; q < 3; q++) { if (a[q] !== b[q]) return a[q] > b[q]; } return false; };
+    var sel = new Array(n), best = { valid: false, reqOk: false, score: [-1, -1, -1], sel: null, dma: {}, anyDma: {} }, nodes = 0;
+
+    function clash(i, o, pos) {
+      for (var q = 0; q < pos; q++) { var j = order[q]; if (timerConflict(users[i].key, o.timer, users[j].key, opts[j][sel[j]].timer)) return true; }
+      return false;
+    }
+    function leaf() {
+      var owner = {}, cand = [], idx = [], o, i, u, s;
+      for (i = 0; i < n; i++) {
+        if (!need[i]) continue;
+        o = opts[i][sel[i]];
+        var pd = pref[users[i].pin] && pref[users[i].pin].dma;   /* AF만 고정이면 DMA는 양보할 수 있다 */
+        if (fixed[users[i].pin] != null && pd != null && o.dma.length) owner[o.dma[0].stream] = -1;
+        else { cand.push(o.dma); idx.push(i); }
+      }
+      var pick = matchStreams(cand, owner, function (c) { return !!req[idx[c]]; }), matched = 0, dma = {}, kept = 0, reqOk = true, c;
+      for (c = 0; c < cand.length; c++) if (req[idx[c]] && pick[c] === undefined) reqOk = false;
+      for (u in pick) { matched++; dma[idx[u]] = cand[u].filter(function (x) { return x.stream === pick[u]; })[0].idx; }
+      for (i = 0; i < n; i++) {
+        o = opts[i][sel[i]];
+        if (o.dma.length) best.anyDma[i] = true;
+        if (fixed[users[i].pin] == null && pref[users[i].pin] && pref[users[i].pin].af === o.af) kept++;
+      }
+      var score = rank(reqOk ? 1 : 0, matched, kept);
+      if (!best.valid || better(score, best.score)) best = { valid: true, reqOk: reqOk, score: score, matched: matched, kept: kept, sel: sel.slice(), dma: dma, anyDma: best.anyDma };
+    }
+    function dfs(pos) {
+      if (pos === n) { leaf(); return !better(top, best.score); }
+      if (++nodes > budget) return true;                       /* 너무 크면 지금까지의 최선으로 */
+      var i = order[pos];
+      for (var r = 0; r < opts[i].length; r++) {
+        if (clash(i, opts[i][r], pos)) continue;
+        sel[i] = r;
+        var possible = true;                                   /* 남은 핀마다 아직 쓸 수 있는 선택지가 있는가 */
+        for (var q = pos + 1; q < n && possible; q++) {
+          var j = order[q], k = 0;
+          while (k < opts[j].length && clash(j, opts[j][k], pos + 1)) k++;
+          possible = k < opts[j].length;
+        }
+        if (possible && dfs(pos + 1)) return true;
+      }
+      return false;
+    }
+    dfs(0);
+    if (!best.valid) {   /* 하드 제약을 만족하는 조합이 없음: 선호·첫 선택지로 채워 충돌을 표시할 수 있게 한다 */
+      best.sel = [];
+      for (i = 0; i < n; i++) {
+        var p = pref[users[i].pin], r = 0;
+        if (!opts[i].length) { best.sel[i] = -1; continue; }
+        for (var q = 0; q < opts[i].length; q++) if (p && p.af === opts[i][q].af) r = q;
+        best.sel[i] = r;
+        if (need[i] && opts[i][r].dma.length) best.dma[i] = opts[i][r].dma[0].idx;
+      }
+    }
+    best.needCount = needCount; best.keptMax = keptMax; best.opts = opts;
+    return best;
+  }
+
+  /* 모든 타이머 사용 핀의 AF / DMA 옵션 결정: 덤프·사용자 선택(유효한 AF)은 고정,
+   * 나머지 핀은 고정 핀을 피해 전체 조합 탐색으로 배치 */
   function solve(state, DATA, mcuId, skip) {
-    var res = {}, chan = {}, tim = { motor: {}, servo: {}, led: {}, freq: {} }, streams = {};
     var view = state;
     if (skip) {  /* 옮길 기능만 빼고, 같은 핀에 남는 기능은 계속 타이머를 씀 */
       var fp = Object.assign({}, state.funcPin); fp[skip.key] = null;
       view = { funcPin: fp };
     }
     var users = timerUsers(view).filter(function (u) { return !skip || u.pin !== skip.pin; });
-    function explicit(u) { var a = state.pinAF[u.pin]; return a != null && afOptions(DATA, mcuId, u.pin, u.key).indexOf(a) >= 0; }
-    function place(u, af) {
-      var t = T(DATA, mcuId, u.pin)[af], n = nameOf(u.key), list = D(DATA, mcuId, u.pin)[af] || [];
-      var needDma = n === 'MOTOR' || n === 'LED_STRIP', di = null;
-      var chosen = state.pinDma[u.pin];
-      if (chosen != null && list[chosen] && af === state.pinAF[u.pin]) di = chosen;
-      else if (list.length && needDma) {
-        di = 0;
-        for (var i = 0; i < list.length; i++) if (!streams[stream(list[i])]) { di = i; break; }
-      }
-      // PWM 서보의 기존 DMA 매핑은 CLI에 보존하되 스트림을 예약하지 않는다.
-      const dmaStream = di != null && n !== 'SERVO' ? stream(list[di]) : null;
-      res[u.pin] = { key: u.key, pin: u.pin, af: af, timer: t, dmaIdx: di, dmaStr: di != null ? list[di] : null, dmaStream };
+    var res = {}, chan = {}, tim = { motor: {}, servo: {}, led: {}, freq: {} }, streams = {}, pref = {}, fixed = {};
+    users.forEach(function (u) {
+      var a = state.pinAF[u.pin];
+      pref[u.pin] = { af: a, dma: state.pinDma[u.pin] };
+      if (a != null && afOptions(DATA, mcuId, u.pin, u.key).indexOf(a) >= 0) fixed[u.pin] = a;
+    });
+    var best = plan(DATA, mcuId, users, pref, fixed, 6000);
+    users.forEach(function (u, i) {
+      if (best.sel[i] < 0) return;
+      var n = nameOf(u.key), af = best.opts[i][best.sel[i]].af, t = T(DATA, mcuId, u.pin)[af], list = D(DATA, mcuId, u.pin)[af] || [];
+      var di = null;
+      if (best.dma[i] != null) di = best.dma[i];
+      else if (state.pinDma[u.pin] != null && list[state.pinDma[u.pin]]) di = state.pinDma[u.pin];  /* 서보·입력의 기존 줄 보존 */
+      else if (needDma(u.key) && list.length) di = 0;                                              /* 피할 수 없는 겹침 */
+      var dmaStream = di != null && needDma(u.key) ? stream(list[di]) : null;   /* 스트림을 예약하는 것은 모터·LED만 */
+      res[u.pin] = { key: u.key, pin: u.pin, af: af, timer: t, dmaIdx: di, dmaStr: di != null ? list[di] : null, dmaStream: dmaStream };
       chan[chanId(t)] = true;
       if (OUT[n]) tim[OUT[n]][timId(t)] = true;
       if (dmaStream) streams[dmaStream] = true;
-    }
-    const fixed = users.filter(explicit), automatic = users.filter(u => !explicit(u));
-    fixed.forEach(function (u) { place(u, state.pinAF[u.pin]); });
-    let retry = false;
-    automatic.forEach(function (u) {
-      var af = bestAF(DATA, mcuId, u.pin, u.key, { chan: chan, tim: tim, streams: streams });
-      if (af == null) return;
-      if (judge(DATA, mcuId, u.pin, u.key, af, {chan,tim,streams}).clash) retry = true;
-      place(u, af);
     });
-    // 뒤쪽 핀에 선택지가 없으면 앞쪽 자동 AF도 다시 검토한다.
-    // 고정 AF는 유지하고, 대안이 없으면 기존 배치로 충돌을 표시한다.
-    if (retry) {
-      const pending = automatic.filter(u=>res[u.pin]);
-      const options = pending.map(u=>{
-        const preferred = res[u.pin].af;
-        return [preferred, ...afOptions(DATA,mcuId,u.pin,u.key).filter(a=>a!==preferred)];
-      });
-      const occupied = fixed.map(u=>res[u.pin]);
-      const chosen = [];
-      let budget = 2048;
-      function fits(u, af) {
-        const timer = T(DATA,mcuId,u.pin)[af];
-        return occupied.every(other=>!timerConflict(u.key,timer,other.key,other.timer));
-      }
-      function search(i) {
-        if (i === pending.length) return true;
-        if (--budget < 0) return false;
-        const u = pending[i];
-        for (const af of options[i]) {
-          if (!fits(u,af)) continue;
-          chosen[i]=af;
-          occupied.push({key:u.key,timer:T(DATA,mcuId,u.pin)[af]});
-          let possible=true;
-          for (let j=i+1; j<pending.length; j++) {
-            if (!options[j].some(a=>fits(pending[j],a))) { possible=false; break; }
-          }
-          if (possible && search(i+1)) return true;
-          occupied.pop();
-        }
-        return false;
-      }
-      if (search(0)) {
-        res={}; chan={}; tim={motor:{},servo:{},led:{},freq:{}}; streams={};
-        fixed.forEach(u=>place(u,state.pinAF[u.pin]));
-        pending.forEach((u,i)=>place(u,chosen[i]));
-      }
-    }
     return { pins: res, chan: chan, tim: tim, streams: streams };
   }
 
@@ -588,35 +668,39 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     };
   }
 
-  function bestAF(DATA, mcuId, pin, k, ctx) {
-    var best = null, motor = nameOf(k) === 'MOTOR';
-    afOptions(DATA, mcuId, pin, k).forEach(function (af) {
-      var j = judge(DATA, mcuId, pin, k, af, ctx);
-      var score = (j.clash ? 100 : 0) + (motor && !j.dma ? 20 : 0) + (motor && !j.freeStream ? 10 : 0) +
-        (j.nch ? 2 : 0) + (j.same ? 0 : 1);
-      if (!best || score < best.score) best = { af: af, score: score };
-    });
-    return best && best.af;
-  }
-
-  /* k를 pin에 놓을 수 있는가. null = 불가(목록에서 숨김). dshot: 2 가능, 1 DMA 겹침, 0 타이머 DMA 없음 */
+  /* k를 pin에 놓을 수 있는가 — 다른 핀의 타이머(AF)·DMA를 바꾸면 되는 경우도 가능으로 본다.
+   *  가능 = 타이머 규칙을 만족하고, 기존 핀들의 DMA 배치(최선)를 해치지 않으며, 모터라면 자기 DMA 스트림도 갖는 조합이 존재
+   *  null = 그런 조합이 없음(목록에서 숨김)
+   *  dshot(모터): 2 = 가능, 1 = 타이머는 되지만 이 핀의 DMA를 겹침 없이 얻지 못함, 0 = 이 핀에 채널 DMA 없음
+   *  changes: 가능한 조합을 만들기 위해 바꿔야 하는 핀의 AF/DMA [{pin, kind:'AF'|'DMA', from, to}]
+   *  own: 그 조합에서 후보 핀이 쓰는 {af, dma} — 다른 핀 변경이 필요할 때 배치 결과를 안내와 일치시키는 데 쓴다 */
   function feasible(state, DATA, mcuId, pin, k, parsed) {
     if (!editable(k) || !hwAllows(DATA, mcuId, pin, k)) return null;
     if (state.funcPin[k] && locked(funcAtPin(state)[state.funcPin[k]])) return null;
-    if (!needsTimer(k)) return { dshot: 0 };
-    // 빈 핀으로 계산하면 다른 자동 AF가 후보의 타이머를 먼저 차지할 수 있다.
-    // 실제 배정과 같은 순서로 후보를 넣은 뒤 최종 타이머와 DMA를 검사한다.
-    const trial = {funcPin:{...state.funcPin}, pinAF:{...state.pinAF}, pinDma:{...state.pinDma}};
+    if (!needsTimer(k)) return { dshot: 0, changes: [] };
+    const trial = { funcPin: { ...state.funcPin }, pinAF: { ...state.pinAF }, pinDma: { ...state.pinDma } };
     if (trial.funcPin[k] !== pin) applyAssign(trial, DATA, mcuId, pin, k, parsed);
-    const pins = solve(trial, DATA, mcuId).pins, candidate = pins[pin];
-    if (!candidate || candidate.key !== k) return null;
-    let dshot = candidate.dmaStream ? 2 : 0;
-    for (const other of Object.values(pins)) {
-      if (other.pin === pin) continue;
-      if (timerConflict(k,candidate.timer,other.key,other.timer)) return null;
-      if (dshot && candidate.dmaStream === other.dmaStream) dshot = 1;
-    }
-    return { dshot };
+    if (trial.funcPin[k] !== pin) return null;
+    const users = timerUsers(trial), ci = users.findIndex(u => u.pin === pin && u.key === k);
+    if (ci < 0 || !afOptions(DATA, mcuId, pin, k).length) return null;   /* 이 핀의 타이머는 다른 기능이 씀 */
+    const pref = {};
+    users.forEach(u => { pref[u.pin] = { af: trial.pinAF[u.pin], dma: trial.pinDma[u.pin] }; });
+    const dma = needDma(k), rest = users.map((u, i) => i).filter(i => i !== ci);
+    /* 필수 집합 = 지금 상태에서 현재 선택을 유지하며 DMA 스트림을 얻는 다른 핀들 (+ 모터라면 후보).
+       후보를 넣어도 이 핀들이 스트림을 잃으면 안 된다 */
+    const base = plan(DATA, mcuId, rest.map(i => users[i]), pref, {}, 3000, true);
+    const required = rest.filter((_, j) => base.dma[j] != null);
+    if (dma) required.push(ci);
+    const use = plan(DATA, mcuId, users, pref, {}, 3000, true, required);   /* 현재 선택을 최대한 유지한 조합부터 */
+    if (!use.valid) return null;
+    if (!use.reqOk) return dma ? { dshot: use.anyDma[ci] ? 1 : 0, changes: [] } : null;
+    const changes = [];
+    users.forEach((u, i) => {
+      const p = pref[u.pin], o = use.opts[i][use.sel[i]];
+      if (p.af != null && p.af !== o.af) changes.push({ pin: u.pin, kind: 'AF', from: p.af, to: o.af });
+      else if (p.af === o.af && needDma(u.key) && p.dma != null && use.dma[i] != null && p.dma !== use.dma[i]) changes.push({ pin: u.pin, kind: 'DMA', from: p.dma, to: use.dma[i] });
+    });
+    return { dshot: dma ? 2 : -1, changes: changes, own: { af: use.opts[ci][use.sel[ci]].af, dma: use.dma[ci] } };   /* own: 이 조합에서 후보 핀의 AF·DMA */
   }
 
   function buildUniverse(parsed, mCount, sCount, mcuId) {
@@ -657,7 +741,8 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     }
   }
 
-  /* 모터·서보·LED_STRIP 자동 배치. 원본 덤프에 나온 핀을 먼저 사용 */
+  /* 모터·서보·LED_STRIP 자동 배치. 원본 덤프에 나온 핀을 먼저 사용.
+   * 1) 순서대로 욕심쟁이 배치  2) 못 넣은 기능이 있으면 되돌리기 탐색으로 전체 배치를 찾는다 */
   function recommend(state, DATA, mcuId, parsed) {
     var keys = [];
     for (var i = 1; i <= state.mCount; i++) keys.push('MOTOR ' + i);
@@ -672,20 +757,58 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     });
     var known = {};
     Object.keys(parsed.timers).forEach(function (p) { known[p] = true; });
-    var unplaced = [];
-    keys.forEach(function (k) {
+    function ordered(k) {
       var busy = funcAtPin(state);
       var cands = DATA.pins.filter(function (p) { return !busy[p] && hasPin(mcuId, DATA, p); });
       cands.sort(function (a, b) {
         return (b === prev[k]) - (a === prev[k]) || !!known[b] - !!known[a] ||
           Object.keys(T(DATA, mcuId, a)).length - Object.keys(T(DATA, mcuId, b)).length || (a < b ? -1 : 1);
       });
+      return cands;
+    }
+    function fits(k, p) {   /* 배치 가능하면 {f} 를, 아니면 null */
+      var f = feasible(state, DATA, mcuId, p, k, parsed);
+      return f && (!needDma(k) || f.dshot === 2) ? f : null;   /* 모터·LED은 고유 DMA 스트림이 나와야 한다 */
+    }
+    function put(k, p, f) {
+      applyAssign(state, DATA, mcuId, p, k, parsed);
+      if (f.own && state.funcPin[k] === p) { state.pinAF[p] = f.own.af; if (f.own.dma != null) state.pinDma[p] = f.own.dma; else delete state.pinDma[p]; }
+      f.changes.forEach(function (c) {   /* 필요한 AF/DMA 변경을 함께 적용한다 */
+        if (c.kind === 'AF') { state.pinAF[c.pin] = c.to; delete state.pinDma[c.pin]; } else state.pinDma[c.pin] = c.to;
+      });
+    }
+    var unplaced = [];
+    keys.forEach(function (k) {
+      var cands = ordered(k), choice = null, backup = null;
       for (var i = 0; i < cands.length; i++) {
-        var f = feasible(state, DATA, mcuId, cands[i], k, parsed);
-        if (f && (nameOf(k) !== 'MOTOR' || f.dshot === 2)) { applyAssign(state, DATA, mcuId, cands[i], k, parsed); return; }
+        var f = fits(k, cands[i]);
+        if (!f) continue;
+        if (!f.changes.length) { choice = { pin: cands[i], f: f }; break; }   /* 다른 핀 변경 없이 되는 핀 우선 */
+        if (!backup) backup = { pin: cands[i], f: f };
       }
-      unplaced.push(k);
+      choice = choice || backup;
+      if (choice) put(k, choice.pin, choice.f); else unplaced.push(k);
     });
+    if (!unplaced.length) return unplaced;
+    /* 되돌리기 탐색: 모터 → LED → 서보 순서로, 각 단계에서 가능한 핀을 모두 시험 */
+    var snapshot = JSON.stringify(state), budget = { left: 4000 };
+    function restore(json) { Object.keys(state).forEach(function (k) { delete state[k]; }); Object.assign(state, JSON.parse(json)); }
+    function search(i) {
+      if (i === keys.length) return true;
+      if (--budget.left < 0) return false;
+      var cands = ordered(keys[i]);
+      for (var j = 0; j < cands.length; j++) {
+        var f = fits(keys[i], cands[j]);
+        if (!f) continue;
+        var mark = JSON.stringify(state);
+        put(keys[i], cands[j], f);
+        if (search(i + 1)) return true;
+        restore(mark);
+      }
+      return false;
+    }
+    if (search(0)) return [];
+    restore(snapshot);   /* 전체 배치를 못 찾으면 욕심쟁이 결과를 유지한다 */
     return unplaced;
   }
 
@@ -841,7 +964,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
   return {
     locked: locked, editable: editable, AFS: AFS, LEVEL: LEVEL, OUT: OUT, pinToken: pinToken, guessMcu: guessMcu, parseDump: parseDump,
     nameOf: nameOf, cmpFunc: cmpFunc, needsTimer: needsTimer, afOptions: afOptions, hasPin: hasPin, uartPins: uartPins,
-    funcAtPin: funcAtPin, solve: solve, feasible: feasible, buildUniverse: buildUniverse, newState: newState,
+    funcAtPin: funcAtPin, timerUsers: timerUsers, plan: plan, solve: solve, feasible: feasible, buildUniverse: buildUniverse, newState: newState,
     applyAssign: applyAssign, recommend: recommend, validateRemap: validateRemap, buildRemapCli: buildRemapCli,
     setting: setting
   };
@@ -859,7 +982,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     });
   }
 
-  var mcu = 'STM32F405', parsed = Core.parseDump(''), state, universe, unplaced = [], history = [], flash = null;
+  var mcu = 'STM32F405', parsed = Core.parseDump(''), state, universe, unplaced = [], history = [], flash = null, pendingHint = null;
 
   function counts() {
     var m = Math.max(0, Math.min(8, parseInt($('mCount').value, 10) || 0));
@@ -890,7 +1013,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
   }
   var pinOrder = [], pinGroups = {};
   $('resort').onclick = function(){ pinOrder=[]; pinGroups={}; renderPins(Core.validateRemap(state,DATA,mcu,parsed)); };
-  function initState() { pinOrder=[]; pinGroups={}; var c = counts(); state = Core.newState(parsed, c.m, c.s); refreshUniverse(); unplaced = []; history = []; }
+  function initState() { pinOrder=[]; pinGroups={}; var c = counts(); state = Core.newState(parsed, c.m, c.s); refreshUniverse(); unplaced = []; history = []; pendingHint = null; }
   function remember() { history.push(JSON.stringify(state)); unplaced = []; }
 
   function short(x) { return x.replace(/ Stream (\d) Channel (\d)/, ' S$1·Ch$2'); }
@@ -901,6 +1024,11 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
   }
   var DS = { 2: '⚡ DShot', 1: '△ DMA 겹침', 0: '✕ 타이머 DMA 없음' };
   var MOTOR_GROUPS = { 2: '모터 — ⚡ DShot 가능', 1: '모터 — △ 다른 모터/LED와 DMA 겹침', 0: '모터 — ✕ 타이머 DMA 없음' };
+  /* 가능하지만 다른 핀의 AF/DMA를 바꿔야 하는 조합의 안내 문구 */
+  function changeHint(f) {
+    var c = f && f.changes || [];
+    return c.length ? '  ⟪' + c.map(function (x) { return x.pin + ' ' + (x.kind === 'AF' ? 'AF' + x.from + '→AF' + x.to : 'DMA ' + x.from + '→' + x.to); }).join(', ') + ' 변경⟫' : '';
+  }
 
   function optgroups(groups, order) {
     return order.filter(function (g) { return groups[g]; }).map(function (g) {
@@ -925,7 +1053,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
       var motor = Core.nameOf(k) === 'MOTOR';
       var g = k === stripKey ? 'LED Strip' : nextOutputs.has(k) ? '다음 번호로 추가' : motor ? MOTOR_GROUPS[f.dshot] : groupTitle(k);
       var from = state.funcPin[k];
-      var label = k === stripKey ? stripLabel(pin) : (nextOutputs.get(k) || k) + (motor ? '  ' + DS[f.dshot] : '') + (from && from !== pin ? '  (' + from + '에서 이동)' : '');
+      var label = (k === stripKey ? stripLabel(pin) : (nextOutputs.get(k) || k) + (motor ? '  ' + DS[f.dshot] : '') + (from && from !== pin ? '  (' + from + '에서 이동)' : '')) + changeHint(f);
       (groups[g] = groups[g] || []).push('<option value="' + esc(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(label) + '</option>');
     });
     const placeholder = cur?.startsWith('PPM ') ? '<option value="" selected disabled>교체할 기능 선택</option>' :
@@ -943,7 +1071,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
       if (!f) return;
       var known = !parsed.resources.length || parsed.timers[p] != null || parsed.resources.some(function (r) { return r.pin === p; });
       var g = (motor ? DS[f.dshot] + ' · ' : '') + (known ? '덤프에 있는 핀' : '덤프에 없는 핀');
-      (groups[g] = groups[g] || []).push('<option value="' + p + '">' + p + '</option>');
+      (groups[g] = groups[g] || []).push('<option value="' + p + '">' + p + changeHint(f) + '</option>');
       n++;
     });
     var order = [];
@@ -968,6 +1096,13 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     $('addPin').innerHTML = po.html || '<option value="">핀 선택</option>';
     $('addPin').disabled = $('addBtn').disabled = !po.n;
     $('addBtn').textContent = sel.value === stripKey && state.funcPin[stripKey] ? '↗ 이동' : '＋ 추가';
+    renderAddNote();
+  }
+  /* 선택한 기능·핀 조합에 다른 핀의 AF/DMA 변경이 필요하면 보여준다 */
+  function renderAddNote() {
+    var k = $('addFunc').value, p = $('addPin').value, f = k && p ? Core.feasible(state, DATA, mcu, p, k, parsed) : null;
+    $('addNote').hidden = !(f && f.changes.length);
+    $('addNote').textContent = f && f.changes.length ? '📌 ' + k + ' → ' + p + ' : ' + changeHint(f).trim() + ' — 추가 후 해당 핀의 타이머(AF)·DMA 드롭다운에서 변경하세요.' : '';
   }
 
   function renderPins(v) {
@@ -1068,7 +1203,8 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     $('srcStatus').className = 'tag' + (parsed.resources.length ? ' on' : '');
     renderPins(v); renderAdd(); renderNotes();
 
-    var list = v.errors.concat(unplaced.map(function (k) { return { sev: 'error', msg: k + ': 배치할 수 있는 핀이 없습니다. 다른 핀을 비우거나 개수를 줄이세요.' }; }));
+    var list = v.errors.concat(unplaced.map(function (k) { return { sev: 'error', msg: k + ': 배치할 수 있는 핀이 없습니다. 다른 핀을 비우거나 개수를 줄이세요.' }; }),
+      pendingHint ? [{ sev: 'info', msg: pendingHint }] : []);
     $('errList').innerHTML = list.length ? ['error', 'warn', 'info'].map(function (s) {
       var items = list.filter(function (x) { return x.sev === s; });
       return items.length ? '<div class="err-sec ' + s + '"><div class="err-sec-h">' + { error: '오류', warn: '경고', info: '참고' }[s] + ' (' + items.length + ')</div>' +
@@ -1086,7 +1222,10 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
 
   function assign(pin, key) {
     remember();
+    var f = Core.feasible(state, DATA, mcu, pin, key, parsed);
+    pendingHint = f && f.changes.length ? '📌 ' + key + ' → ' + pin + ' : ' + changeHint(f).trim() + ' (타이머·DMA 드롭다운에서 변경)' : null;
     Core.applyAssign(state, DATA, mcu, pin, key, parsed);
+    if (f && f.changes.length && f.own && state.funcPin[key]===pin) { state.pinAF[pin]=f.own.af; if(f.own.dma!=null) state.pinDma[pin]=f.own.dma; else delete state.pinDma[pin]; }
     if (nextOutputs.has(key) && state.funcPin[key]===pin) {
       const input=$(key.startsWith('MOTOR ') ? 'mCount' : 'sCount');
       input.value=Math.max(Number(input.value), Number(key.split(' ')[1]));
@@ -1123,6 +1262,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     }
   });
   $('addFunc').addEventListener('change', renderAdd);
+  $('addPin').addEventListener('change', renderAddNote);
   $('addBtn').addEventListener('click', function () {
     var k = $('addFunc').value, p = $('addPin').value;
     if (k && p) { $('addFunc').value = ''; assign(p, k); }
@@ -1136,7 +1276,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
   });
   $('undoBtn').addEventListener('click', function () {
     if (!history.length) return;
-    state = JSON.parse(history.pop()); unplaced = [];
+    state = JSON.parse(history.pop()); unplaced = []; pendingHint = null;
     $('mCount').value = state.mCount; $('sCount').value = state.sCount; refreshUniverse(); renderAll();
   });
   $('resetBtn').addEventListener('click', function () { initState(); renderAll(); showToast('원본으로 복원'); });
