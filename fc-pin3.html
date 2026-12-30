@@ -18,7 +18,7 @@ body{background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-syst
 .wrap{max-width:1340px;margin:0 auto;padding:0 16px 44px}
 
 /* ---------- header ---------- */
-header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;padding:16px 0 12px;border-bottom:1px solid var(--border);margin-bottom:14px}
+header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 0 12px;border-bottom:1px solid var(--border);margin-bottom:14px}
 header.top h1{font-size:19px;margin:0;letter-spacing:.2px}
 header.top .sub{margin:4px 0 0;font-size:12px;color:var(--muted)}
 .hdr-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -30,8 +30,12 @@ input[type=number]{width:64px;font-family:var(--mono);text-align:center}
 .mcu-hint b{color:var(--accent);font-weight:600}
 
 /* ---------- layout ---------- */
-.cols{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;align-items:start}
-@media(max-width:1250px){.cols{grid-template-columns:1fr}}
+.cols{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+@media(min-width:1250px){
+  .cols:has(#inputPanel:not([hidden])){grid-template-columns:minmax(0,1fr) 320px;gap:16px}
+  #inputPanel{grid-column:2;grid-row:1}
+  .cols>section{grid-column:1;grid-row:1}
+}
 .panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:14px}
 .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--panel2)}
 .panel-head h2{font-size:13px;margin:0;font-weight:700;letter-spacing:.4px;color:#cfe0f2}
@@ -39,8 +43,8 @@ input[type=number]{width:64px;font-family:var(--mono);text-align:center}
 .tag.on{color:var(--ok);border-color:rgba(55,221,156,.4)}
 .tag.bad{color:var(--err);border-color:rgba(255,107,107,.4)}
 
-/* ---------- left: paste + summary ---------- */
-#leftPanel .body{padding:12px 14px 14px}
+/* ---------- paste + summary ---------- */
+#inputPanel .body{padding:12px 14px 14px}
 textarea#dump{width:100%;min-height:170px;max-height:320px;resize:vertical;font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre;color:#c6d5e8}
 .hint{font-size:11.5px;color:var(--muted);margin:8px 0 10px;line-height:1.6}
 .hint code{font-family:var(--mono);background:var(--panel2);padding:1px 4px;border-radius:4px;font-size:11px;color:#9fe8ff}
@@ -69,7 +73,7 @@ textarea#dump{width:100%;min-height:170px;max-height:320px;resize:vertical;font-
 .uart-row .p.no{color:#5a6a7d}
 
 /* ---------- pin table ---------- */
-.tbl-toolbar{display:flex;align-items:center;gap:9px;padding:9px 12px;border-bottom:1px solid var(--border);background:var(--panel2);white-space:nowrap}
+.tbl-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:9px 12px;border-bottom:1px solid var(--border);background:var(--panel2);white-space:nowrap}
 .tbl-toolbar h2{margin:0;font-size:15px;color:#cfe0f2}
 .tbl-toolbar .lbl{border-left:1px solid var(--border2);padding-left:10px}
 #addFunc{width:172px;min-width:120px}
@@ -118,15 +122,26 @@ td.dma .no{color:#5a6a7d}
 .st .msgs{font-size:10.5px;color:#a8b8ca}
 .ds{display:inline-block;margin-left:4px;font-size:9px;font-weight:700;letter-spacing:.3px;color:var(--warn);border:1px solid rgba(245,185,68,.45);border-radius:4px;padding:1px 4px;background:rgba(245,185,68,.08)}
 
-/* ---------- errors ---------- */
-#errList{padding:6px 14px 14px}
-.ok-box{margin:10px 0;padding:11px 14px;border:1px solid rgba(55,221,156,.35);border-radius:8px;background:rgba(55,221,156,.06);color:var(--ok);font-weight:600;font-size:13px}
-.err-sec{margin:10px 0}
-.err-sec-h{font-size:12px;font-weight:700;letter-spacing:.5px;margin:0 0 6px}
-.err-sec.error .err-sec-h{color:var(--err)}.err-sec.warn .err-sec-h{color:var(--warn)}.err-sec.info .err-sec-h{color:var(--info)}
-.err-item{display:flex;gap:9px;align-items:flex-start;padding:7px 11px;margin:5px 0;background:var(--panel2);border:1px solid var(--border);border-radius:7px;font-size:12.5px;line-height:1.5}
-.err-item .dot{flex:none;margin-top:6px;width:8px;height:8px;border-radius:99px}
-.err-item.error .dot{background:var(--err)}.err-item.warn .dot{background:var(--warn)}.err-item.info .dot{background:var(--info)}
+/* ---------- sticky validation bar ---------- */
+.status-bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:6px 0 12px}
+.status-head{display:flex;align-items:center;gap:8px;padding:7px 12px;background:var(--panel);border:1px solid var(--border);border-radius:10px}
+#errTag{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font:inherit;font-weight:600;font-size:13px;background:none;border:0;padding:4px 0;color:var(--muted);cursor:pointer;text-align:left}
+#errTag:disabled{cursor:default}
+#errTag:not(:disabled)::after{content:'▾';color:var(--muted)}
+#errTag[aria-expanded=true]::after{content:'▴'}
+#errTag .error{color:var(--err)} #errTag .warn{color:var(--warn)} #errTag .info{color:var(--info)} #errTag .ok{color:var(--ok)}
+#inputToggle{margin-left:auto;flex:none;padding:6px 10px}
+#inputToggle[aria-expanded=true]{color:var(--accent);border-color:var(--accent-dim)}
+#errList{max-height:clamp(64px,23vh,240px);overflow:auto;overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--border);border-top:none;border-radius:0 0 10px 10px;padding:4px 14px}
+.status-head:has(+ #errList:not([hidden])){border-radius:10px 10px 0 0}
+.err-item{display:flex;gap:10px;padding:6px 0;font-size:13px;line-height:1.6}
+.err-item span:last-child{white-space:pre-line;min-width:0}
+.err-item+.err-item{border-top:1px solid var(--border)}
+.err-item .lv{flex:none;align-self:flex-start}
+summary{cursor:pointer}
+#inputPanel .btn.primary{flex:1}
+#dump::placeholder{color:var(--muted)}
+.schip .v,.stc .msgs{overflow-wrap:anywhere}
 
 /* ---------- CLI ---------- */
 details#cliBox summary{cursor:pointer;padding:10px 14px;font-size:13px;font-weight:700;color:#cfe0f2;background:var(--panel2);border-top:1px solid var(--border);list-style:none;user-select:none}
@@ -158,7 +173,7 @@ table.pins th,table.pins td{padding-left:7px;padding-right:7px}
 table.pins select.funcsel{width:190px;min-width:0}
 table.pins select.afsel{width:138px;min-width:0}
 table.pins select.dmasel{width:142px}
-.stc .msgs{display:block;font-size:10.5px;color:#a8b8ca;margin-top:2px}
+.stc .msgs{display:block;font-size:12px;color:#c2ccda;margin-top:4px}
 .xchip{margin-left:6px;color:#b9c7d9;border-color:var(--border2);background:transparent}
 tr.flash td{animation:fl 1.6s ease-out} @keyframes fl{from{background:rgba(56,198,240,.28)}to{background:transparent}}
 td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
@@ -185,36 +200,43 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
 </head>
 <body>
 
-<header class="top" style="max-width:1340px;margin:0 auto 14px;padding-left:16px;padding-right:16px">
+<header class="top" style="max-width:1340px;margin:0 auto 6px;padding-left:16px;padding-right:16px">
   <div>
-    <h1>🛩️ FC 핀 리매퍼 <span style="font-size:12px;color:var(--muted);font-weight:400">Betaflight · Rotorflight · INAV → Betaflight CLI</span></h1>
-    <p class="sub">① 타겟 붙여넣기 → ② 드롭다운으로 기능·핀 변경 → ③ CLI 복사 (INAV는 CLI 리맵을 지원하지 않음)</p>
+    <h1>FC 핀 리매퍼</h1>
+    <p class="sub">Betaflight · Rotorflight · INAV → Betaflight CLI</p>
   </div>
   <div class="hdr-controls">
-    <label>MCU</label>
+    <label for="mcuSel">MCU</label>
     <select id="mcuSel">
       <option>STM32F405</option><option>STM32F411</option><option>STM32F722</option><option>STM32F745</option>
     </select>
     <span id="mcuHint" class="mcu-hint"></span>
-    <label>모터 수</label><input type="number" id="mCount" min="0" max="8" value="4">
-    <label>서보 수</label><input type="number" id="sCount" min="0" max="8" value="0">
-    <button id="recBtn" class="btn warn" type="button" title="모터·서보를 타이머/DMA 충돌 없이 자동 배치">⚡ 자동 배치</button>
+    <label for="mCount">모터</label><input type="number" id="mCount" min="0" max="8" value="4">
+    <label for="sCount">서보</label><input type="number" id="sCount" min="0" max="8" value="0">
+    <button id="recBtn" class="btn primary" type="button" title="모터·서보를 타이머/DMA 충돌 없이 자동 배치">자동 배치</button>
     <button id="undoBtn" class="btn ghost" type="button">↶ 되돌리기</button>
     <button id="resetBtn" class="btn ghost" type="button" title="붙여넣은 원본 타겟으로 되돌리기">↺ 원본 복원</button>
   </div>
 </header>
 
 <main class="wrap">
+  <div class="status-bar">
+    <div class="status-head">
+      <button id="errTag" type="button" aria-expanded="false" aria-controls="errList" aria-live="polite" disabled>입력 대기</button>
+      <button id="inputToggle" class="btn ghost small" type="button" aria-controls="inputPanel" aria-expanded="true">입력창 접기</button>
+    </div>
+    <div id="errList" hidden tabindex="0" role="region" aria-label="핀 검사 결과"></div>
+  </div>
   <div class="cols">
 
-    <!-- left: paste + summary -->
-    <aside class="panel" id="leftPanel">
-      <div class="panel-head"><h2>타겟 붙여넣기</h2><span class="tag" id="srcStatus">입력 대기</span></div>
+    <!-- paste + summary -->
+    <aside class="panel" id="inputPanel">
+      <div class="panel-head"><h2>타겟 입력</h2><span class="tag" id="srcStatus">입력 대기</span></div>
       <div class="body">
         <div class="preset-row">
-          <select id="presetSel"><option value="">— 샘플 타겟 —</option></select>
+          <select id="presetSel" aria-label="샘플 타겟"><option value="">— 샘플 타겟 —</option></select>
         </div>
-        <details id="inavBox" open>
+        <details id="inavBox">
           <summary>INAV 타겟 불러오기</summary>
           <a href="https://github.com/iNavFlight/inav/tree/master/src/main/target" target="_blank" rel="noopener">GitHub 타겟 목록 ↗</a>
           <input id="inavName" aria-label="INAV 폴더명 또는 URL" placeholder="폴더명 또는 URL · MATEKF405">
@@ -225,21 +247,21 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
           CMakeLists.txt도 선택하면 MCU 판별에 사용합니다. 아래에 두 파일을 함께 붙여넣어도 됩니다.
         </details>
         <div id="importInfo" role="status"></div>
-        <textarea id="dump" spellcheck="false" placeholder="CLI 출력(리소스 덤프)을 붙여넣으세요 — 예:&#10;board_name AIRBOTF4&#10;manufacturer_id AIRB&#10;# resources&#10;resource MOTOR 1 B00&#10;resource SERIAL_TX 1 A09&#10;...&#10;# timer&#10;timer B00 AF2&#10;# dma&#10;dma pin B00 0"></textarea>
+        <textarea id="dump" spellcheck="false" aria-label="타겟 덤프" placeholder="CLI 출력을 붙여넣으세요.&#10;&#10;resource MOTOR 1 B00&#10;timer B00 AF2&#10;dma pin B00 0"></textarea>
         <p class="hint"><code>dump</code> · <code>diff all</code> · <code>resource show all</code> 출력을 붙여넣으면 바로 읽습니다. <code>timer</code>/<code>dma</code> 줄까지 있는 <code>dump</code>가 가장 정확합니다.</p>
         <div class="btn-row">
-          <button id="analyzeBtn" class="btn primary" type="button">📂 분석 / 불러오기</button>
+          <button id="analyzeBtn" class="btn primary" type="button">분석하기</button>
           <button id="clearBtn" class="btn ghost" type="button">지우기</button>
         </div>
         <div class="summary" id="summary"></div>
-        <div class="uart-mini">
-          <div class="t">UART</div>
+        <details class="uart-mini">
+          <summary class="t">UART 핀 보기</summary>
           <div id="uartList"></div>
-        </div>
+        </details>
       </div>
     </aside>
 
-    <!-- right: pin remap table + errors + cli -->
+    <!-- pin remap table + cli -->
     <section>
       <div class="panel">
         <div class="tbl-toolbar">
@@ -250,7 +272,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
           <button id="addBtn" class="btn primary small" type="button">＋ 추가</button>
           <label class="chk"><input type="checkbox" id="showEmpty"> 빈 핀도 보기</label>
           <span class="tag" id="pinTag"></span>
-          <button class="btn warn" type="button" id="resort">↕ 재정렬</button>
+          <button class="btn ghost small" type="button" id="resort">↕ 재정렬</button>
         </div>
         <div class="ds-note" id="addNote" hidden></div>
         <div class="ds-note" id="dsNote"></div>
@@ -258,13 +280,8 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
       </div>
 
       <div class="panel">
-        <div class="panel-head"><h2>오류 / 경고</h2><span class="tag" id="errTag">0건</span></div>
-        <div id="errList"></div>
-      </div>
-
-      <div class="panel">
-        <details id="cliBox" open>
-          <summary>Betaflight CLI — 변경분 / 전체</summary>
+        <details id="cliBox">
+          <summary>Betaflight CLI · 변경분 / 전체 (INAV 리맵 미지원)</summary>
           <div class="inner">
             <div class="btn-row" style="margin-bottom:6px">
               <span class="cli-sub" style="margin:0">변경분 · Betaflight 덤프 기준</span>
@@ -1165,7 +1182,7 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
         '<td class="stc"><span class="lv ' + lv + '">' + { ok: '정상', info: '참고', warn: '경고', error: '오류', none: '빈 핀' }[lv] + '</span>' +
         (msgs.length ? '<span class="msgs">' + esc(msgs.join(' · ')) + '</span>' : '') + '</td></tr>');
     });
-    if (!pinOrder.length) h.push('<tr><td colspan="5" class="empty">왼쪽에 타겟을 붙여넣거나 샘플을 고르면 할당된 핀이 여기에 표시됩니다.</td></tr>');
+    if (!pinOrder.length) h.push('<tr><td colspan="5" class="empty">입력창에 타겟을 붙여넣거나 샘플을 선택하세요.</td></tr>');
     h.push('</tbody>');
     $('pinTable').innerHTML = h.join('');
     $('pinTag').textContent = '할당 '+used.length+'핀'+(dirty?' · 행 순서 고정':'');
@@ -1173,9 +1190,9 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
 
   function renderNotes() {
     const val=k=>esc(Core.setting(parsed,'dshot_'+k)||'미확인');
-    $('dsNote').innerHTML=`<b>DShot</b> · Bitbang ${val('bitbang')} · Burst ${val('burst')} · 양방향 ${val('bidir')}<br>
+    $('dsNote').innerHTML=`<details><summary><b>DShot</b> · Bitbang ${val('bitbang')} · Burst ${val('burst')} · 양방향 ${val('bidir')}</summary>
       ⚡ 표시는 채널 DMA 기준입니다. 중복 시 다른 DMA 번호나 AF를 먼저 확인하세요. AUTO는 펌웨어가 결정합니다.
-      <details><summary>Bitbang / Burst 처리 방법 · 안내 전용</summary>
+      <br>
       <code>get dshot</code>으로 지원 항목과 값을 확인하세요. 아래는 각각 별도 예시입니다.<br>
       <b>Bitbang</b> · GPIO 포트 단위로 DMA와 별도 타이머를 사용합니다. 채널 DMA가 부족하면
       <code>set dshot_bitbang = ON</code>을 검토하고 타이머와 DMA 여유를 확인하세요.<br>
@@ -1186,11 +1203,47 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
       백업 후 프로펠러를 제거하고 재부팅하여 <code>dma show</code>와 모터 동작을 확인하세요. 설정 명령은 출력에 추가되지 않습니다.</details>`;
   }
 
+  function toggleInput(open) {
+    $('inputPanel').hidden = !open;
+    $('inputToggle').setAttribute('aria-expanded', String(open));
+    $('inputToggle').textContent = open ? '입력창 접기' : '입력창 열기';
+    window.scrollTo(0, 0);
+  }
+  $('inputToggle').onclick = () => toggleInput($('inputPanel').hidden);
+
+  function toggleIssues(open) {
+    $('errList').hidden = !open;
+    $('errTag').setAttribute('aria-expanded', String(open));
+  }
+  $('errTag').onclick = () => toggleIssues($('errList').hidden);
+
+  function renderIssues(list) {
+    const tag = $('errTag'), box = $('errList');
+    const labels = {error:'오류', warn:'경고', info:'참고'};
+    const counts = [], rows = [];
+    for (const [level, label] of Object.entries(labels)) {
+      const items = list.filter(x => x.sev === level);
+      if (!items.length) continue;
+      counts.push(`<span class="${level}">${label} ${items.length}</span>`);
+      for (const item of items) {
+        rows.push(`<div class="err-item"><span class="lv ${level}">${label}</span><span>${esc(item.msg)}</span></div>`);
+      }
+    }
+    tag.disabled = !list.length;
+    const ready = parsed.resources.length || Object.values(state.funcPin).some(Boolean);
+    tag.innerHTML = counts.join('') || (ready ? '<span class="ok">✓ 발견된 문제 없음</span>' : '입력 대기');
+    const html = rows.join('');
+    if (html !== box.innerHTML) {
+      box.innerHTML = html;
+      box.scrollTop = 0;
+      toggleIssues(list.some(x => x.sev !== 'info') || (!!list.length && !box.hidden));
+    }
+  }
+
   function renderAll() {
     updateOutputChoices();
     var v = Core.validateRemap(state, DATA, mcu, parsed);
-    var chips = [['보드', esc(parsed.boardName || '—'), ''], ['MCU', mcu, ''], ['모터', v.counts.motors, 'motor'], ['서보', v.counts.servos, 'servo'], ['UART', v.counts.uarts, ''],
-      ['오류', v.counts.errors, v.counts.errors ? 'err' : 'ok'], ['경고', v.counts.warns, v.counts.warns ? 'warn' : 'ok']];
+    var chips = [['보드', esc(parsed.boardName || '—'), ''], ['MCU', mcu, ''], ['모터', v.counts.motors, 'motor'], ['서보', v.counts.servos, 'servo'], ['UART', v.counts.uarts, '']];
     const nAuto=Object.keys(state.funcPin).filter(k=>k.startsWith('AUTO ') && state.funcPin[k]).length;
     if(parsed.inav) chips.splice(3,0,['Auto',nAuto,'']);
     $('summary').innerHTML = chips.map(function (c) { return '<div class="schip"><span class="k">' + c[0] + '</span><span class="v ' + c[2] + '">' + c[1] + '</span></div>'; }).join('');
@@ -1205,14 +1258,8 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
 
     var list = v.errors.concat(unplaced.map(function (k) { return { sev: 'error', msg: k + ': 배치할 수 있는 핀이 없습니다. 다른 핀을 비우거나 개수를 줄이세요.' }; }),
       pendingHint ? [{ sev: 'info', msg: pendingHint }] : []);
-    $('errList').innerHTML = list.length ? ['error', 'warn', 'info'].map(function (s) {
-      var items = list.filter(function (x) { return x.sev === s; });
-      return items.length ? '<div class="err-sec ' + s + '"><div class="err-sec-h">' + { error: '오류', warn: '경고', info: '참고' }[s] + ' (' + items.length + ')</div>' +
-        items.map(function (x) { return '<div class="err-item ' + s + '"><span class="dot"></span><span>' + esc(x.msg) + '</span></div>'; }).join('') + '</div>' : '';
-    }).join('') : '<div class="ok-box">✓ 발견된 문제 없음</div>';
-    var ne = list.filter(function (x) { return x.sev === 'error'; }).length;
-    $('errTag').textContent = list.length + '건';
-    $('errTag').className = 'tag' + (ne ? ' bad' : ' on');
+    if (parsed.inav) list.push({sev:'info', msg:$('importInfo').textContent});
+    renderIssues(list);
 
     var cli = Core.buildRemapCli(state, DATA, mcu, parsed);
     $('cliDiff').textContent = cli.diff; $('cliFull').textContent = cli.full;
@@ -1429,7 +1476,8 @@ td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
     });
     $('mCount').value = mm || 4; $('sCount').value = sm || (parsed.inav ? 4 : 0);
     initState(); renderAll();
-    showToast(parsed.resources.length ? '읽기 완료 — 모터 · Auto · 서보 · UART · LED 순으로 정렬' : '읽을 수 있는 resource 줄이 없습니다');
+    if (parsed.resources.some(r => r.pin)) toggleInput(false);
+    else $('importInfo').textContent = '읽을 수 있는 리소스 핀이 없습니다.';
   }
   function importSource(parts){
     $('dump').value=parts.join('\n\n');
