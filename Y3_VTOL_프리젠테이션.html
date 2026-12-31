@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Y3 VTOL 비행제어 & 믹싱 심플 프리젠테이션</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      line-height: 1.55;
+    }
+    .wrap { max-width: 900px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 14px; margin-bottom: 16px; border-bottom: 1px solid #e2e8f0;
+    }
+    .subtitle { font-size: 12px; color: #64748b; font-weight: 600; }
+    h1 { margin: 2px 0 0; font-size: 20px; }
+    .pills { display: flex; gap: 6px; }
+    .pill {
+      width: 30px; height: 30px; border-radius: 6px; border: 1px solid #cbd5e1;
+      background: #fff; color: #64748b; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .pill.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .card {
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
+      padding: 28px; min-height: 460px; display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .hidden { display: none !important; }
+    .lead { margin: 0 0 20px; font-size: 15px; color: #475569; }
+    .lead strong { color: #0f172a; }
+    .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: center; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    @media (max-width: 720px) {
+      .grid2, .grid3 { grid-template-columns: 1fr; }
+      .card { padding: 18px; }
+    }
+    .box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; background: #fff; }
+    .box-primary { border: 2px solid #2563eb; }
+    .tag { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+    .c-blue { color: #2563eb; }
+    .c-green { color: #16a34a; }
+    .c-amber { color: #d97706; }
+    .c-red { color: #dc2626; }
+    .muted { color: #64748b; font-size: 13px; }
+    .title-sm { font-size: 15px; font-weight: 700; margin: 2px 0 4px; }
+    .formula {
+      margin-top: 16px; padding: 14px; border-radius: 10px; background: #f1f5f9;
+      text-align: center; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 15px; font-weight: 700;
+    }
+    .stack > * + * { margin-top: 12px; }
+    ul.clean, ol.clean { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: #475569; }
+    ul.clean li, ol.clean li { margin-bottom: 6px; }
+    .bar-bg { height: 10px; background: #e2e8f0; border-radius: 5px; overflow: hidden; margin-top: 4px; }
+    .bar-fill { height: 100%; background: #2563eb; transition: width 0.1s; }
+    .bar-green { background: #16a34a; }
+    .row-between { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+    input[type="range"] { width: 100%; accent-color: #2563eb; cursor: pointer; }
+    footer {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 13px;
+    }
+    .btn {
+      padding: 8px 16px; border-radius: 8px; border: 1px solid #cbd5e1;
+      background: #fff; color: #0f172a; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .btn-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .btn:disabled { opacity: 0.4; cursor: default; }
+    .badge {
+      display: inline-block; font-size: 12px; font-family: monospace;
+      padding: 3px 8px; border-radius: 6px; background: #f1f5f9; border: 1px solid #cbd5e1; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div class="subtitle">Y3 VTOL 커스텀 베타플라이트 핵심 개념 프리젠테이션</div>
+        <h1 id="deck-title">1. 핵심 아이디어: 피치를 둘로 나눈다</h1>
+      </div>
+      <div class="pills" id="step-pills"></div>
+    </header>
+
+    <main class="card">
+      <!-- SLIDE 1 -->
+      <section class="slide" data-title="1. 핵심 아이디어: 피치를 둘로 나눈다">
+        <p class="lead">
+          일반 트리콥터와 달리 <strong>무게중심(CG)이 앞 모터 바로 뒤쪽</strong>에 있습니다.
+          따라서 <strong>동체 수평 유지</strong>와 <strong>앞뒤 이동</strong>을 완전히 분리하는 것이 설계의 핵심입니다.
+        </p>
+        <div class="grid2">
+          <div class="box" style="text-align:center;">
+            <svg viewBox="0 0 320 230" style="width:100%;max-width:300px;">
+              <line x1="160" y1="35" x2="160" y2="195" stroke="#cbd5e1" stroke-width="10" stroke-linecap="round" />
+              <line x1="55" y1="78" x2="265" y2="78" stroke="#cbd5e1" stroke-width="12" stroke-linecap="round" />
+              <line x1="120" y1="185" x2="200" y2="185" stroke="#cbd5e1" stroke-width="8" stroke-linecap="round" />
+              <circle cx="65" cy="78" r="25" fill="#eff6ff" stroke="#2563eb" stroke-width="2.5" />
+              <text x="65" y="75" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="bold">M2 (좌)</text>
+              <text x="65" y="90" text-anchor="middle" fill="#475569" font-size="12">+ S2 틸트</text>
+              <circle cx="255" cy="78" r="25" fill="#eff6ff" stroke="#2563eb" stroke-width="2.5" />
+              <text x="255" y="75" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="bold">M1 (우)</text>
+              <text x="255" y="90" text-anchor="middle" fill="#475569" font-size="12">+ S1 틸트</text>
+              <circle cx="160" cy="105" r="7" fill="#d97706" />
+              <text x="175" y="109" fill="#0f172a" font-size="12" font-weight="bold">CG (뒤가 무거움)</text>
+              <circle cx="160" cy="185" r="23" fill="#f0fdf4" stroke="#16a34a" stroke-width="2.5" />
+              <text x="160" y="183" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="bold">M3</text>
+              <text x="160" y="197" text-anchor="middle" fill="#475569" font-size="12">90° 고정</text>
+              <text x="160" y="20" text-anchor="middle" fill="#64748b" font-size="12">▲ 기수 (전방 0°)</text>
+            </svg>
+          </div>
+          <div class="stack">
+            <div class="box">
+              <div class="muted">고도 &amp; 좌우 기울기 (Roll)</div>
+              <div class="title-sm">앞 모터 M1 · M2 (바이콥터 방식)</div>
+              <div class="muted">쓰로틀로 상승/하강, 좌우 출력 차이로 롤 제어</div>
+            </div>
+            <div class="box">
+              <div class="muted">동체 앞뒤 수평 (Pitch = 항상 0°)</div>
+              <div class="title-sm">꼬리 모터 M3 단독 담당</div>
+              <div class="muted">꼬리가 처지면 올리고, 기수가 내려가면 최저속도로 대기</div>
+            </div>
+            <div class="box">
+              <div class="muted">앞뒤 이동 (전진 / 후진) &amp; 회전 (Yaw)</div>
+              <div class="title-sm">틸트 서보 S1 · S2 (60° ~ 120°)</div>
+              <div class="muted">같은 방향 틸트 = 전후진 · 반대 방향 틸트 = Yaw 회전</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 2 -->
+      <section class="slide hidden" data-title="2. 왜 M3에 'Gyro Pitch'만 넣으면 안 될까?">
+        <p class="lead">
+          단순 <strong>"모터 3 = Gyro Pitch"</strong>만으로는 수평이 유지되지 않습니다. 반드시 아래 <strong>3가지</strong>가 결합되어야 합니다.
+        </p>
+        <div class="grid3">
+          <div class="box">
+            <div class="tag c-red">이유 1 · Gyro는 속도만 본다</div>
+            <div class="title-sm">수평 각도(Angle) 오차 필수</div>
+            <div class="muted">Gyro는 회전 속도만 압니다. 꼬리가 이미 10° 처진 채 멈추면 Gyro=0이라 올라오지 못하므로 가속도계 수평 각도(Angle P)가 필요합니다.</div>
+          </div>
+          <div class="box">
+            <div class="tag c-amber">이유 2 · 뒤쪽이 무겁다</div>
+            <div class="title-sm">쓰로틀 비례(K_ff·T) + 적분(I)</div>
+            <div class="muted">수평(0°)인 순간에도 뒤쪽 무게를 계속 받쳐줄 기본 추력이 필요합니다. 쓰로틀에 비례해 힘을 깔아주면 상승·하강 때도 피치가 흔들리지 않습니다.</div>
+          </div>
+          <div class="box">
+            <div class="tag c-blue">이유 3 · 전진 스틱 간섭</div>
+            <div class="title-sm">스틱·GPS와 완전 분리</div>
+            <div class="muted">일반 Pitch PID를 쓰면 전진 스틱을 밀 때 서보도 숙여지고 M3도 꼬리를 들어 땅으로 박힙니다. M3 목표각은 <strong>항상 0° 고정</strong>이어야 합니다.</div>
+          </div>
+        </div>
+        <div class="formula">
+          M3 = (K_ff × 쓰로틀) + 0° 수평 유지 PID (Angle + Gyro P·I·D)
+          <div class="muted" style="font-family:sans-serif;font-weight:400;margin-top:4px;">
+            꼬리 처짐 → M3 가속 / 기수 내려감 → M3 최저 회전(Idle 6%)으로 낮춰 무게중심으로 자연 복원
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 3 -->
+      <section class="slide hidden" data-title="3. 트리콥터 믹싱 작동 시뮬레이터">
+        <p class="lead" style="margin-bottom:14px;">
+          슬라이더를 움직여 <strong>모터 1·2·3 출력</strong>과 <strong>서보 1·2 각도(60°~120°)</strong>가 어떻게 분리 작동하는지 직접 확인해 보세요.
+        </p>
+        <div class="grid2">
+          <div class="box stack">
+            <div class="row-between">
+              <strong>조종 입력 / 자세 외란</strong>
+              <button class="btn" id="sim-reset" style="padding:4px 10px;font-size:12px;">중립 리셋</button>
+            </div>
+            <div>
+              <div class="row-between"><span>쓰로틀 (고도)</span><strong id="val-thr">50%</strong></div>
+              <input id="in-thr" type="range" min="0" max="100" value="50" />
+            </div>
+            <div>
+              <div class="row-between"><span>전후 스틱 (후진 ↔ 전진)</span><strong id="val-fb">0° (정지)</strong></div>
+              <input id="in-fb" type="range" min="-20" max="20" value="0" />
+            </div>
+            <div>
+              <div class="row-between"><span>좌우 Roll (좌 ↔ 우)</span><strong id="val-roll">0%</strong></div>
+              <input id="in-roll" type="range" min="-30" max="30" value="0" />
+            </div>
+            <div>
+              <div class="row-between"><span>회전 Yaw (좌회전 ↔ 우회전)</span><strong id="val-yaw">0°</strong></div>
+              <input id="in-yaw" type="range" min="-10" max="10" value="0" />
+            </div>
+            <div style="border-top:1px solid #e2e8f0;padding-top:8px;">
+              <div class="row-between"><span>외란: 동체 피치 (기수숙임 ↔ 꼬리처짐)</span><strong id="val-pitch">0° (수평)</strong></div>
+              <input id="in-pitch" type="range" min="-15" max="15" value="0" style="accent-color:#16a34a;" />
+            </div>
+          </div>
+
+          <div class="box stack">
+            <strong>실시간 믹싱 출력 결과</strong>
+            <div>
+              <div class="row-between"><span>M2 (전방 좌 모터 · Thr + Roll)</span><strong id="out-m2">50%</strong></div>
+              <div class="bar-bg"><div id="bar-m2" class="bar-fill" style="width:50%"></div></div>
+            </div>
+            <div>
+              <div class="row-between"><span>M1 (전방 우 모터 · Thr - Roll)</span><strong id="out-m1">50%</strong></div>
+              <div class="bar-bg"><div id="bar-m1" class="bar-fill" style="width:50%"></div></div>
+            </div>
+            <div>
+              <div class="row-between"><span>M3 (꼬리 수평 모터 · K_ff·T + 0° PID)</span><strong id="out-m3">12%</strong></div>
+              <div class="bar-bg"><div id="bar-m3" class="bar-fill bar-green" style="width:12%"></div></div>
+            </div>
+            <div class="grid2" style="gap:10px;padding-top:6px;border-top:1px solid #e2e8f0;">
+              <div class="box" style="text-align:center;padding:10px;">
+                <div class="muted">S2 (좌 틸트 서보)</div>
+                <div id="out-s2" style="font-size:18px;font-weight:800;">90°</div>
+                <div id="desc-s2" class="muted">수직 중립</div>
+              </div>
+              <div class="box" style="text-align:center;padding:10px;">
+                <div class="muted">S1 (우 틸트 서보)</div>
+                <div id="out-s1" style="font-size:18px;font-weight:800;">90°</div>
+                <div id="desc-s1" class="muted">수직 중립</div>
+              </div>
+            </div>
+            <div class="muted" style="font-size:12px;">
+              ※ 서보 가동폭 ±30°를 <strong>전후 ±20° + Yaw ±10°</strong>로 나누어 최대 전진 중에도 항상 Yaw 회전이 작동합니다.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 4 -->
+      <section class="slide hidden" data-title="4. 꼭 들어가야 하는 3가지 안전 보호 로직">
+        <p class="lead">
+          기존 <strong>Y3 듀얼 프로파일(PID 1~3 비행기 / 4~6 트리콥터)</strong>은 그대로 유지하고, 트리콥터 내부에 아래 3가지 보호 장치를 적용합니다.
+        </p>
+        <div class="stack">
+          <div class="box row-between" style="gap:12px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:240px;">
+              <div class="title-sm">① M3 포화(Airmode) 분리 — 가장 중요</div>
+              <div class="muted">기본 베타플라이트는 모터 하나가 최저에 닿으면 다른 모터 쓰로틀을 강제로 밀어 올립니다. M3 때문에 앞 모터 M1·M2가 튀지 않도록 <strong>M3를 공통 정규화에서 분리</strong>합니다.</div>
+            </div>
+            <span class="badge">M1·M2와 독립 클램프</span>
+          </div>
+          <div class="box row-between" style="gap:12px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:240px;">
+              <div class="title-sm">② 지상 게이트 (이륙 전 급회전 차단)</div>
+              <div class="muted">땅에 놓여 꼬리가 기울어져 있어도, 쓰로틀을 올리기 전에는 M3를 최저 회전(Idle)으로 고정하고 적분(I)을 0으로 묶습니다.</div>
+            </div>
+            <span class="badge">이륙 시 0→100% 활성</span>
+          </div>
+          <div class="box row-between" style="gap:12px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:240px;">
+              <div class="title-sm">③ 최소 아이들(6%) 유지</div>
+              <div class="muted">공중에서 기수가 숙여져도 M3를 완전 정지(0%)시키지 않고 약 6% 회전을 유지해, 다시 꼬리를 들어야 할 때 재기동 지연 없이 즉시 받쳐줍니다.</div>
+            </div>
+            <span class="badge">M3_idle = 5~8%</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 5 -->
+      <section class="slide hidden" data-title="5. 트리콥터 조종기 비행 모드 2가지">
+        <p class="lead">
+          트리콥터에서는 매뉴얼(Acro)을 없애고, 스위치를 <strong>평소 비행</strong>과 <strong>시험비행 영점 세팅</strong> 두 가지로 명확히 나눕니다.
+        </p>
+        <div class="grid2" style="align-items:stretch;">
+          <div class="box box-primary">
+            <div class="row-between"><span class="tag c-blue">평소 주 비행</span><span class="badge">Manual / Angle 선택 시</span></div>
+            <div class="title-sm" style="font-size:17px;margin-top:6px;">항상 Angle + GPS 위치 고정</div>
+            <ul class="clean">
+              <li><strong>쓰로틀 스틱</strong>: 고도 직접 제어</li>
+              <li><strong>전후좌우 중립</strong>: GPS 평면 좌표(X, Y) 제자리 고정</li>
+              <li><strong>전후좌우 조작</strong>: 수평 이동 후 스틱을 놓으면 새 위치 고정</li>
+              <li>GPS 미수신 시 순수 Angle로 자동 폴백 (자력계 Mag 권장)</li>
+            </ul>
+          </div>
+          <div class="box">
+            <div class="row-between"><span class="tag c-amber">테스트 비행 영점 세팅용</span><span class="badge">Horizon 선택 시</span></div>
+            <div class="title-sm" style="font-size:17px;margin-top:6px;">GPS OFF + 실시간 수평 트림 모드</div>
+            <ul class="clean">
+              <li><strong>쓰로틀 스틱</strong>: 고도 정상 반영 (제자리 호버링)</li>
+              <li><strong>이동 차단</strong>: 전후좌우 스틱을 밀어도 기체가 이동하지 않음</li>
+              <li><strong>좌우(Roll) 스틱</strong>: 좌우 흐름을 잡는 동체 롤 수평 트림 누적</li>
+              <li><strong>전후(Pitch) 스틱</strong>: 앞뒤 흐름을 잡는 서보 1·2 수직(90°) 중립 트림 누적 → <strong>착륙·시동 해제 시 자동 저장</strong></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 6 -->
+      <section class="slide hidden" data-title="6. 비행기 모드 & 전환 시 꼬리 처짐 방지">
+        <div class="grid2">
+          <div>
+            <div class="title-sm" style="font-size:17px;">비행기 모드 (PID Profile 1~3)</div>
+            <ul class="clean" style="font-size:14px;">
+              <li><strong>틸트 서보 S1·S2</strong>: 전방 0° 고정</li>
+              <li><strong>조종면</strong>: 주익 에일러론(Roll) + 꼬리 엘리베이터(Pitch)</li>
+              <li><strong>앞 모터 M1·M2</strong>: 전진 추력 + 좌우 출력 차이로 Yaw 제어</li>
+              <li><strong>비행 모드</strong>: Manual / Angle / Horizon 표준 작동</li>
+            </ul>
+          </div>
+          <div class="box">
+            <div class="title-sm">트리콥터 → 비행기 전환 직후 M3 지연 정지</div>
+            <svg viewBox="0 0 320 150" style="width:100%;">
+              <line x1="35" y1="20" x2="35" y2="120" stroke="#cbd5e1" stroke-width="1.5" />
+              <line x1="35" y1="120" x2="300" y2="120" stroke="#cbd5e1" stroke-width="1.5" />
+              <path d="M 35 35 L 155 35 C 195 35, 215 120, 255 120 L 295 120" fill="none" stroke="#16a34a" stroke-width="3" />
+              <line x1="155" y1="25" x2="155" y2="120" stroke="#cbd5e1" stroke-dasharray="4 3" />
+              <line x1="255" y1="25" x2="255" y2="120" stroke="#cbd5e1" stroke-dasharray="4 3" />
+              <text x="95" y="28" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="bold">① Hold (유지)</text>
+              <text x="95" y="55" text-anchor="middle" fill="#64748b" font-size="12">M3 수평 보조 유지</text>
+              <text x="205" y="28" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="bold">② Fade (감속)</text>
+              <text x="276" y="108" text-anchor="middle" fill="#64748b" font-size="12">정지</text>
+              <text x="35" y="138" text-anchor="middle" fill="#64748b" font-size="12">전환</text>
+              <text x="155" y="138" text-anchor="middle" fill="#64748b" font-size="12">1.2초</text>
+              <text x="255" y="138" text-anchor="middle" fill="#64748b" font-size="12">2.0초</text>
+            </svg>
+            <div class="muted" style="font-size:12px;">
+              비행 속도가 붙어 꼬리날개 양력이 생길 때까지 <strong>Hold 시간</strong> 동안 M3가 꼬리를 받쳐주고, 이후 <strong>Fade 시간</strong> 동안 부드럽게 꺼져 피치 충격을 막습니다.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SLIDE 7 -->
+      <section class="slide hidden" data-title="7. 설정기(/configurator) 할 일 & 실기 시험 순서">
+        <div class="grid2" style="align-items:stretch;">
+          <div class="box stack">
+            <div class="title-sm">설정기 (/configurator) 변경 요약</div>
+            <div class="muted"><strong class="c-blue">[수정]</strong> 서보 소스의 Bird Flap을 <strong>VTOL Tilt Pitch(전후 이동)</strong>로 교체, M3 행에 <strong>0° 수평 전용 제어</strong> 표시, Modes 탭에 Horizon 트림 역할 안내</div>
+            <div class="muted"><strong class="c-red">[숨김]</strong> Y3 연결 시 다른 기체 믹서(Bicopter/Quad 등) 오선택 잠금, 미사용 3D·터틀모드 숨김</div>
+            <div class="muted"><strong class="c-green">[추가]</strong> M3 피드포워드(K_ff)·최소 아이들·틸트 각도 제한 설정칸, 전환 시 <strong>M3 Fade 감속 시간</strong>, Horizon 트림 확인/리셋 버튼</div>
+          </div>
+          <div class="box">
+            <div class="title-sm">안전한 실기 시험 5단계</div>
+            <ol class="clean">
+              <li><strong>프롭 제거 벤치 확인</strong>: 손으로 기울여 M1·M2·M3·S1·S2 방향과 60°/90°/120° 확인</li>
+              <li><strong>무게중심 거리 측정</strong>: 초기 M3 쓰로틀 비율(K_ff) 계산 입력</li>
+              <li><strong>줄 고정(테더) 호버</strong>: 블랙박스 Pitch I-term ≈ 0이 되게 K_ff 미세 보정</li>
+              <li><strong>Horizon 트림 비행</strong>: 무풍에서 전후좌우 흐름 0으로 영점 저장</li>
+              <li><strong>GPS PosHold &amp; 전환 시험</strong>: 위치 고정 확인 후 안전 고도에서 Hold/Fade 테스트</li>
+            </ol>
+          </div>
+        </div>
+        <div class="box" style="margin-top:16px;text-align:center;background:#f8fafc;font-size:13px;color:#475569;">
+          전체 개념이 정리되셨다면 이제 <strong>Y3_VTOL_비행제어_및_믹싱_설계서.md</strong>에서 상세 수식과 파일별 코드 수정 명세를 읽어보세요.
+        </div>
+      </section>
+
+      <footer>
+        <button id="btn-prev" class="btn">← 이전</button>
+        <span id="slide-counter" class="muted" style="font-family:monospace;">1 / 7</span>
+        <button id="btn-next" class="btn btn-primary">다음 →</button>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    const slides = Array.from(document.querySelectorAll('.slide'));
+    const titleEl = document.getElementById('deck-title');
+    const counterEl = document.getElementById('slide-counter');
+    const pillsEl = document.getElementById('step-pills');
+    const prevBtn = document.getElementById('btn-prev');
+    const nextBtn = document.getElementById('btn-next');
+    let current = 0;
+
+    function renderPills() {
+      pillsEl.innerHTML = '';
+      slides.forEach((_, idx) => {
+        const btn = document.createElement('button');
+        btn.textContent = idx + 1;
+        btn.className = 'pill' + (idx === current ? ' active' : '');
+        btn.onclick = () => goTo(idx);
+        pillsEl.appendChild(btn);
+      });
+    }
+
+    function goTo(idx) {
+      current = Math.max(0, Math.min(slides.length - 1, idx));
+      slides.forEach((s, i) => s.classList.toggle('hidden', i !== current));
+      titleEl.textContent = slides[current].dataset.title;
+      counterEl.textContent = (current + 1) + ' / ' + slides.length;
+      prevBtn.disabled = current === 0;
+      nextBtn.disabled = current === slides.length - 1;
+      renderPills();
+    }
+
+    prevBtn.onclick = () => goTo(current - 1);
+    nextBtn.onclick = () => goTo(current + 1);
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight') goTo(current + 1);
+      if (e.key === 'ArrowLeft') goTo(current - 1);
+    });
+
+    const inThr = document.getElementById('in-thr');
+    const inFb = document.getElementById('in-fb');
+    const inRoll = document.getElementById('in-roll');
+    const inYaw = document.getElementById('in-yaw');
+    const inPitch = document.getElementById('in-pitch');
+
+    function describeTilt(deg) {
+      if (deg < 88) return '전방 틸트 (' + (90 - deg) + '° 숙임)';
+      if (deg > 92) return '후방 틸트 (' + (deg - 90) + '° 젖힘)';
+      return '수직 중립';
+    }
+
+    function updateSim() {
+      const thr = Number(inThr.value);
+      const fb = Number(inFb.value);
+      const roll = Number(inRoll.value);
+      const yaw = Number(inYaw.value);
+      const pitch = Number(inPitch.value);
+
+      document.getElementById('val-thr').textContent = thr + '%';
+      document.getElementById('val-fb').textContent = fb === 0 ? '0° (정지)' : (fb > 0 ? '전진 +' + fb + '°' : '후진 ' + fb + '°');
+      document.getElementById('val-roll').textContent = roll === 0 ? '0%' : (roll > 0 ? '우측 +' + roll + '%' : '좌측 ' + roll + '%');
+      document.getElementById('val-yaw').textContent = yaw === 0 ? '0°' : (yaw > 0 ? '우회전 +' + yaw + '°' : '좌회전 ' + yaw + '°');
+      document.getElementById('val-pitch').textContent = pitch === 0 ? '0° (수평)' : (pitch > 0 ? '꼬리처짐 +' + pitch + '°' : '기수숙임 ' + pitch + '°');
+
+      const m2 = Math.max(0, Math.min(100, Math.round(thr + roll)));
+      const m1 = Math.max(0, Math.min(100, Math.round(thr - roll)));
+      let m3 = 6;
+      if (thr >= 5) {
+        m3 = Math.max(6, Math.min(100, Math.round(0.24 * thr + pitch * 2.5)));
+      }
+
+      const s1 = Math.max(60, Math.min(120, 90 - fb + yaw));
+      const s2 = Math.max(60, Math.min(120, 90 - fb - yaw));
+
+      document.getElementById('out-m2').textContent = m2 + '%';
+      document.getElementById('out-m1').textContent = m1 + '%';
+      document.getElementById('out-m3').textContent = thr < 5 ? '6% (지상게이트 Idle)' : (m3 === 6 && pitch < 0 ? '6% (Idle 자연복원 대기)' : m3 + '%');
+      document.getElementById('bar-m2').style.width = m2 + '%';
+      document.getElementById('bar-m1').style.width = m1 + '%';
+      document.getElementById('bar-m3').style.width = m3 + '%';
+
+      document.getElementById('out-s2').textContent = s2 + '°';
+      document.getElementById('out-s1').textContent = s1 + '°';
+      document.getElementById('desc-s2').textContent = describeTilt(s2);
+      document.getElementById('desc-s1').textContent = describeTilt(s1);
+    }
+
+    [inThr, inFb, inRoll, inYaw, inPitch].forEach((el) => el.addEventListener('input', updateSim));
+    document.getElementById('sim-reset').onclick = () => {
+      inThr.value = 50; inFb.value = 0; inRoll.value = 0; inYaw.value = 0; inPitch.value = 0;
+      updateSim();
+    };
+
+    goTo(0);
+    updateSim();
+  </script>
+</body>
+</html>

@@ -705,6 +705,11 @@ static void restoreConfigs(uint16_t notToRestoreGroupId)
     }
 
     configIsInCopy = false;
+
+    // backupAndResetConfigs() -> resetConfig() forces the active VTOL profile to Airplane
+    // (default pidProfileIndex = 0). Re-sync it with the restored PID profile, otherwise
+    // `get`/`diff`/`dump` leave the servo/mixer params of the wrong aircraft type active.
+    vtolSetActiveProfile(vtolProfileFromPidProfile(systemConfig()->pidProfileIndex));
 }
 
 #if defined(USE_RESOURCE_MGMT) || defined(USE_TIMER_MGMT)

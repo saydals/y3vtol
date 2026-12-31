@@ -1,0 +1,1357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FC 핀 리매퍼 — INAV 입력 · Betaflight CLI</title>
+<style>
+:root{
+  --bg:#0c1016; --panel:#141b25; --panel2:#1a2432; --border:#253143; --border2:#31425a;
+  --text:#dbe4f0; --muted:#8394a8; --accent:#38c6f0; --accent-dim:#1d5f7a;
+  --ok:#37dd9c; --warn:#f5b944; --err:#ff6b6b; --info:#7fb4ff;
+  --motor:#f6a23c; --servo:#c39bff;
+  --mono:ui-monospace,'JetBrains Mono','Cascadia Code',Consolas,'Courier New',monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,'Segoe UI','Noto Sans KR','Malgun Gothic',sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1340px;margin:0 auto;padding:0 16px 44px}
+
+/* ---------- header ---------- */
+header.top{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;padding:16px 0 12px;border-bottom:1px solid var(--border);margin-bottom:14px}
+header.top h1{font-size:19px;margin:0;letter-spacing:.2px}
+header.top .sub{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.hdr-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.hdr-controls label{font-size:11.5px;color:var(--muted)}
+select,option,input[type=number],textarea{background:var(--panel2);color:var(--text);border:1px solid var(--border2);border-radius:6px;font-size:13px;padding:6px 9px;font-family:inherit}
+select:focus,textarea:focus,input:focus{outline:none;border-color:var(--accent)}
+input[type=number]{width:64px;font-family:var(--mono);text-align:center}
+.mcu-hint{font-size:11px;color:var(--muted);font-family:var(--mono)}
+.mcu-hint b{color:var(--accent);font-weight:600}
+
+/* ---------- layout ---------- */
+.cols{display:grid;grid-template-columns:330px minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:1250px){.cols{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:14px}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--panel2)}
+.panel-head h2{font-size:13px;margin:0;font-weight:700;letter-spacing:.4px;color:#cfe0f2}
+.tag{font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:99px;padding:2px 8px;white-space:nowrap;font-family:var(--mono)}
+.tag.on{color:var(--ok);border-color:rgba(55,221,156,.4)}
+.tag.bad{color:var(--err);border-color:rgba(255,107,107,.4)}
+
+/* ---------- left: paste + summary ---------- */
+#leftPanel .body{padding:12px 14px 14px}
+textarea#dump{width:100%;min-height:170px;max-height:320px;resize:vertical;font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre;color:#c6d5e8}
+.hint{font-size:11.5px;color:var(--muted);margin:8px 0 10px;line-height:1.6}
+.hint code{font-family:var(--mono);background:var(--panel2);padding:1px 4px;border-radius:4px;font-size:11px;color:#9fe8ff}
+.btn-row{display:flex;gap:8px;flex-wrap:wrap}
+.btn{cursor:pointer;border-radius:7px;font-size:13px;font-weight:600;padding:8px 16px;border:1px solid transparent}
+.btn.primary{background:var(--accent);color:#06222e}
+.btn.primary:hover{background:#5fd4f5}
+.btn.ghost{background:transparent;color:#b9c7d9;border-color:var(--border2)}
+.btn.ghost:hover{border-color:var(--accent);color:#cfe9f5}
+.btn.warn{background:rgba(245,185,68,.12);color:var(--warn);border-color:rgba(245,185,68,.45)}
+.btn.warn:hover{background:rgba(245,185,68,.2)}
+.btn.small{padding:4px 11px;font-size:12px}
+.preset-row{display:flex;gap:8px;margin-bottom:10px}
+.preset-row select{flex:1;min-width:0}
+.summary{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.schip{display:flex;align-items:center;gap:5px;background:var(--panel2);border:1px solid var(--border);border-radius:7px;padding:5px 10px;font-size:11.5px}
+.schip .k{color:var(--muted)}
+.schip .v{font-family:var(--mono);font-weight:700;color:#cfe0f2}
+.schip .v.motor{color:var(--motor)}.schip .v.servo{color:var(--servo)}
+.schip .v.err{color:var(--err)}.schip .v.warn{color:var(--warn)}.schip .v.info{color:var(--info)}.schip .v.ok{color:var(--ok)}
+.uart-mini{margin-top:10px;border-top:1px dashed var(--border);padding-top:9px}
+.uart-mini .t{font-size:11px;color:var(--muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px}
+.uart-row{display:flex;gap:6px;align-items:center;font-family:var(--mono);font-size:12px;padding:2px 0}
+.uart-row .idx{color:#b9c7d9;min-width:52px}
+.uart-row .p{color:#9fe8ff}
+.uart-row .p.no{color:#5a6a7d}
+
+/* ---------- pin table ---------- */
+.tbl-toolbar{display:flex;align-items:center;gap:9px;padding:9px 12px;border-bottom:1px solid var(--border);background:var(--panel2);white-space:nowrap}
+.tbl-toolbar h2{margin:0;font-size:15px;color:#cfe0f2}
+.tbl-toolbar .lbl{border-left:1px solid var(--border2);padding-left:10px}
+#addFunc{width:172px;min-width:120px}
+#addPin{width:94px;min-width:72px}
+#recBtn,#resort{box-sizing:border-box;width:108px;line-height:18px;white-space:nowrap;flex-shrink:0}
+@media(max-width:880px){
+  .tbl-toolbar{flex-wrap:wrap;gap:8px}
+  #resort{margin-left:auto}
+}
+@media(max-width:640px){
+  .tbl-toolbar h2,.tbl-toolbar .lbl,#resort{order:-1}
+  #addFunc{flex:1;min-width:105px}
+  #addPin{width:76px}
+  .tbl-toolbar #pinTag{flex-basis:auto}
+  .tbl-toolbar::before{content:"";flex-basis:100%;height:0}
+}
+.tbl-toolbar .chk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer}
+.tbl-toolbar input[type=checkbox]{accent-color:var(--accent)}
+.tbl-wrap{overflow-x:auto}
+table.pins{border-collapse:collapse;width:100%;font-size:12.5px}
+table.pins th,table.pins td{padding:5px 9px;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle;white-space:nowrap}
+table.pins thead th{position:sticky;top:0;background:var(--panel2);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:700;z-index:2}
+tr.port-row td{background:#0f1722;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:1px;padding:6px 9px}
+td.pinname{font-family:var(--mono);font-weight:700;font-size:12.5px;color:#9fe8ff}
+tr.has-func td.pinname{color:#eaf6ff}
+tr.changed-row td.pinname .chb{display:inline-block;margin-left:7px;font-size:9.5px;font-weight:700;color:var(--warn);border:1px solid rgba(245,185,68,.45);background:rgba(245,185,68,.09);border-radius:4px;padding:1px 5px}
+select.funcsel{font-family:var(--mono);font-size:12px;min-width:150px;padding:4px 6px}
+select.funcsel.motor-sel{color:var(--motor)} select.funcsel.servo-sel{color:var(--servo)}
+select.afsel{font-family:var(--mono);font-size:11.5px;min-width:150px;padding:4px 6px}
+.extrachips{display:inline-flex;gap:5px;margin-left:7px;flex-wrap:wrap}
+.xchip{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:11px;color:#ff9c9c;border:1px solid rgba(255,107,107,.4);background:rgba(255,107,107,.07);border-radius:5px;padding:2px 5px}
+.xchip button{all:unset;cursor:pointer;color:#ff8787;font-weight:800;padding:0 3px;border-left:1px solid rgba(255,107,107,.3);margin-left:2px}
+.xchip button:hover{color:#fff}
+td.tmr{font-family:var(--mono);font-size:11.5px;color:#9fb2c6}
+td.tmr .res{color:#c9e7ff}
+td.tmr .auto-note{color:var(--muted);font-size:10.5px}
+td.dma{font-family:var(--mono);font-size:11px;color:#9fe8ff}
+td.dma .no{color:#5a6a7d}
+.st{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.lv{font-size:10px;font-weight:700;letter-spacing:.3px;border-radius:4px;padding:2px 6px;border:1px solid transparent}
+.lv.ok{color:var(--ok);border-color:rgba(55,221,156,.4);background:rgba(55,221,156,.07)}
+.lv.warn{color:var(--warn);border-color:rgba(245,185,68,.4);background:rgba(245,185,68,.07)}
+.lv.error{color:var(--err);border-color:rgba(255,107,107,.4);background:rgba(255,107,107,.07)}
+.lv.none{color:#5a6a7d;border-color:var(--border)}
+.lv.info{color:var(--info);border-color:rgba(127,180,255,.4);background:rgba(127,180,255,.07)}
+.st .msgs{font-size:10.5px;color:#a8b8ca}
+.ds{display:inline-block;margin-left:4px;font-size:9px;font-weight:700;letter-spacing:.3px;color:var(--warn);border:1px solid rgba(245,185,68,.45);border-radius:4px;padding:1px 4px;background:rgba(245,185,68,.08)}
+
+/* ---------- errors ---------- */
+#errList{padding:6px 14px 14px}
+.ok-box{margin:10px 0;padding:11px 14px;border:1px solid rgba(55,221,156,.35);border-radius:8px;background:rgba(55,221,156,.06);color:var(--ok);font-weight:600;font-size:13px}
+.err-sec{margin:10px 0}
+.err-sec-h{font-size:12px;font-weight:700;letter-spacing:.5px;margin:0 0 6px}
+.err-sec.error .err-sec-h{color:var(--err)}.err-sec.warn .err-sec-h{color:var(--warn)}.err-sec.info .err-sec-h{color:var(--info)}
+.err-item{display:flex;gap:9px;align-items:flex-start;padding:7px 11px;margin:5px 0;background:var(--panel2);border:1px solid var(--border);border-radius:7px;font-size:12.5px;line-height:1.5}
+.err-item .dot{flex:none;margin-top:6px;width:8px;height:8px;border-radius:99px}
+.err-item.error .dot{background:var(--err)}.err-item.warn .dot{background:var(--warn)}.err-item.info .dot{background:var(--info)}
+
+/* ---------- CLI ---------- */
+details#cliBox summary{cursor:pointer;padding:10px 14px;font-size:13px;font-weight:700;color:#cfe0f2;background:var(--panel2);border-top:1px solid var(--border);list-style:none;user-select:none}
+details#cliBox summary::-webkit-details-marker{display:none}
+details#cliBox summary:before{content:'▸ ';color:var(--accent)}
+details#cliBox[open] summary:before{content:'▾ '}
+#cliBox .inner{padding:10px 14px 14px}
+.cli-sub{font-size:12px;font-weight:700;color:#cfe0f2;margin:6px 0 6px}
+pre#cliDiff,pre#cliFull{margin:0 0 14px;padding:12px;background:#0a0e14;border:1px solid var(--border);border-radius:8px;font-family:var(--mono);font-size:11.5px;line-height:1.55;color:#b6d9ea;max-height:320px;overflow:auto;white-space:pre}
+footer{max-width:1340px;margin:0 auto;padding:14px 16px 26px;color:#5a6a7d;font-size:11px;border-top:1px solid var(--border)}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--accent);color:#06222e;font-weight:700;font-size:12.5px;padding:8px 16px;border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:9}
+.toast.show{opacity:1}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#2b3a4d;border-radius:6px}
+::-webkit-scrollbar-track{background:transparent}
+
+.tbl-toolbar .lbl{font-size:12px;color:var(--muted);font-weight:700}
+.tbl-toolbar .chk{margin-left:auto}
+.ds-note{padding:8px 14px;font-size:11.5px;color:var(--muted);border-bottom:1px solid var(--border)}
+tr.port-row.m td{color:var(--motor)} tr.port-row.s td{color:var(--servo)}
+select.pinsel,select.dmasel{font-family:var(--mono);font-size:12px;padding:4px 6px}
+select.pinsel{min-width:76px;font-weight:700;color:#9fe8ff}
+span.pinname{font-family:var(--mono);font-weight:700;color:#9fe8ff}
+.chb{margin-left:6px;font-size:10px;font-weight:700;color:var(--warn)}
+.ds.yes{color:var(--ok);border-color:rgba(55,221,156,.45)} .ds.nope{color:var(--err);border-color:rgba(255,107,107,.45)}
+table.pins td.stc{white-space:normal;min-width:130px}
+table.pins th,table.pins td{padding-left:7px;padding-right:7px}
+table.pins select.funcsel{width:190px;min-width:0}
+table.pins select.afsel{width:138px;min-width:0}
+table.pins select.dmasel{width:142px}
+.stc .msgs{display:block;font-size:10.5px;color:#a8b8ca;margin-top:2px}
+.xchip{margin-left:6px;color:#b9c7d9;border-color:var(--border2);background:transparent}
+tr.flash td{animation:fl 1.6s ease-out} @keyframes fl{from{background:rgba(56,198,240,.28)}to{background:transparent}}
+td.empty{padding:26px;text-align:center;color:var(--muted);white-space:normal}
+.btn:disabled,select:disabled{opacity:.4;cursor:default}
+@media(max-width:700px){
+  .wrap{padding:0 8px 30px} header.top{padding:12px 8px}
+  table.pins thead{display:none}
+  table.pins,table.pins tbody,table.pins tr,table.pins td{display:block;width:100%}
+  table.pins tr[data-row]{padding:7px 0;border-bottom:1px solid var(--border2)}
+  table.pins tr[data-row] td{display:flex;gap:8px;align-items:center;border:0;padding:3px 12px;white-space:normal}
+  table.pins td[data-l]:before{content:attr(data-l);width:42px;flex:none;font-size:10.5px;color:var(--muted)}
+  table.pins td select{max-width:calc(100vw - 110px)}
+  table.pins tr[data-row] td.stc{display:flex;min-width:0;flex-wrap:wrap}
+  .stc .msgs{flex:1;min-width:0}
+  table.pins tr[data-row] td{flex-wrap:wrap}
+  table.pins select.funcsel{width:220px}
+}
+#inavBox{margin:10px 0;font-size:12px;line-height:1.65}
+#inavBox input{display:block;box-sizing:border-box;width:100%;margin:5px 0;padding:6px;background:var(--panel2);color:inherit;border:1px solid var(--border);border-radius:5px}
+#importInfo{white-space:pre-line;color:#f5c36b;overflow-wrap:anywhere;font-size:12px}
+#dsNote{line-height:1.7} #dsNote code,#inavBox a{color:#8dcaff}
+.locked{font-size:11px;overflow-wrap:anywhere;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<header class="top" style="max-width:1340px;margin:0 auto 14px;padding-left:16px;padding-right:16px">
+  <div>
+    <h1>🛩️ FC 핀 리매퍼 <span style="font-size:12px;color:var(--muted);font-weight:400">Betaflight · Rotorflight · INAV → Betaflight CLI</span></h1>
+    <p class="sub">① 타겟 붙여넣기 → ② 드롭다운으로 기능·핀 변경 → ③ CLI 복사 (INAV는 CLI 리맵을 지원하지 않음)</p>
+  </div>
+  <div class="hdr-controls">
+    <label>MCU</label>
+    <select id="mcuSel">
+      <option>STM32F405</option><option>STM32F411</option><option>STM32F722</option><option>STM32F745</option>
+    </select>
+    <span id="mcuHint" class="mcu-hint"></span>
+    <label>모터 수</label><input type="number" id="mCount" min="0" max="8" value="4">
+    <label>서보 수</label><input type="number" id="sCount" min="0" max="8" value="0">
+    <button id="recBtn" class="btn warn" type="button" title="모터·서보를 타이머/DMA 충돌 없이 자동 배치">⚡ 자동 배치</button>
+    <button id="undoBtn" class="btn ghost" type="button">↶ 되돌리기</button>
+    <button id="resetBtn" class="btn ghost" type="button" title="붙여넣은 원본 타겟으로 되돌리기">↺ 원본 복원</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="cols">
+
+    <!-- left: paste + summary -->
+    <aside class="panel" id="leftPanel">
+      <div class="panel-head"><h2>타겟 붙여넣기</h2><span class="tag" id="srcStatus">입력 대기</span></div>
+      <div class="body">
+        <div class="preset-row">
+          <select id="presetSel"><option value="">— 샘플 타겟 —</option></select>
+        </div>
+        <details id="inavBox" open>
+          <summary>INAV 타겟 불러오기</summary>
+          <a href="https://github.com/iNavFlight/inav/tree/master/src/main/target" target="_blank" rel="noopener">GitHub 타겟 목록 ↗</a>
+          <input id="inavName" aria-label="INAV 폴더명 또는 URL" placeholder="폴더명 또는 URL · MATEKF405">
+          <input id="variant" aria-label="빌드 변형" placeholder="빌드 변형 (선택) · MATEKF405MINI">
+          <button id="getInav" type="button" class="btn ghost small">GitHub에서 읽기</button>
+          <label style="display:block;margin-top:8px">또는 target.h + target.c 동시 선택
+          <input id="files" type="file" multiple accept=".c,.h,.txt"></label>
+          CMakeLists.txt도 선택하면 MCU 판별에 사용합니다. 아래에 두 파일을 함께 붙여넣어도 됩니다.
+        </details>
+        <div id="importInfo" role="status"></div>
+        <textarea id="dump" spellcheck="false" placeholder="CLI 출력(리소스 덤프)을 붙여넣으세요 — 예:&#10;board_name AIRBOTF4&#10;manufacturer_id AIRB&#10;# resources&#10;resource MOTOR 1 B00&#10;resource SERIAL_TX 1 A09&#10;...&#10;# timer&#10;timer B00 AF2&#10;# dma&#10;dma pin B00 0"></textarea>
+        <p class="hint"><code>dump</code> · <code>diff all</code> · <code>resource show all</code> 출력을 붙여넣으면 바로 읽습니다. <code>timer</code>/<code>dma</code> 줄까지 있는 <code>dump</code>가 가장 정확합니다.</p>
+        <div class="btn-row">
+          <button id="analyzeBtn" class="btn primary" type="button">📂 분석 / 불러오기</button>
+          <button id="clearBtn" class="btn ghost" type="button">지우기</button>
+        </div>
+        <div class="summary" id="summary"></div>
+        <div class="uart-mini">
+          <div class="t">UART</div>
+          <div id="uartList"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- right: pin remap table + errors + cli -->
+    <section>
+      <div class="panel">
+        <div class="tbl-toolbar">
+          <h2>핀 리맵</h2>
+          <label class="lbl" for="addFunc">기능 추가</label>
+          <select id="addFunc" aria-label="추가할 기능"></select>
+          <select id="addPin" aria-label="추가할 핀"></select>
+          <button id="addBtn" class="btn primary small" type="button">＋ 추가</button>
+          <label class="chk"><input type="checkbox" id="showEmpty"> 빈 핀도 보기</label>
+          <span class="tag" id="pinTag"></span>
+          <button class="btn warn" type="button" id="resort">↕ 재정렬</button>
+        </div>
+        <div class="ds-note" id="dsNote"></div>
+        <div class="tbl-wrap"><table class="pins" id="pinTable"></table></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h2>오류 / 경고</h2><span class="tag" id="errTag">0건</span></div>
+        <div id="errList"></div>
+      </div>
+
+      <div class="panel">
+        <details id="cliBox" open>
+          <summary>Betaflight CLI — 변경분 / 전체</summary>
+          <div class="inner">
+            <div class="btn-row" style="margin-bottom:6px">
+              <span class="cli-sub" style="margin:0">변경분 · Betaflight 덤프 기준</span>
+              <button id="copyDiff" class="btn ghost small" type="button">📋 복사</button>
+            </div>
+            <pre id="cliDiff"></pre>
+            <div class="btn-row" style="margin-bottom:6px">
+              <span class="cli-sub" style="margin:0">전체 리소스 덤프</span>
+              <button id="copyFull" class="btn ghost small" type="button">📋 복사</button>
+            </div>
+            <pre id="cliFull"></pre>
+          </div>
+        </details>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>타이머 · DMA · UART 핀 표는 Betaflight 소스(STM32F405/F411/F722/F745) 기준 · 적용 전 현재 설정을 <code>diff all</code>로 백업하고, 적용 후 모터는 프로펠러를 뺀 상태에서 확인하세요.</footer>
+
+<div class="toast" id="toast">복사됨</div>
+
+<script>/* FCCore — Betaflight/Rotorflight target resource analyzer (pure logic, no DOM)
+ * Hardware tables checked against Betaflight source (STM32F405/F411/F722/F745). */
+(function (root, factory) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory();
+  else root.FCCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var AFS = ['1', '2', '3', '9'];
+  var LEVEL = { none: 0, info: 1, warn: 2, error: 3 };
+  var LEVEL_NAME = ['none', 'info', 'warn', 'error'];
+  var NONE_TOKENS = { NONE: 1, FREE: 1, FREEPIN: 1, 'N/A': 1, '-N/A-': 1, NULL: 1, '-': 1 };
+
+  function pinToken(tok) {
+    if (tok == null) return { pin: null };
+    var s = String(tok).trim().toUpperCase().replace(/[\s_-]/g, '');
+    if (!s) return { pin: null };
+    if (NONE_TOKENS[s]) return { pin: null };
+    var m = s.match(/^P?([A-G])0*(\d{1,2})$/);
+    if (!m) return { pin: null, bad: true, raw: String(tok) };
+    return { pin: m[1] + String(parseInt(m[2], 10)).padStart(2, '0') };
+  }
+
+  var BOARD_MCU_OVERRIDE = {
+    CRAZYBEEF4FR: 'STM32F411',
+    OMNIBUSF7: 'STM32F745',
+    KAKUTEF7V2: 'STM32F745',
+    KAKUTEF7MINI: 'STM32F745',
+    AIRBOTF7: 'STM32F745'
+  };
+
+  function guessMcu(board) {
+    if (!board) return null;
+    var b = String(board).toUpperCase();
+    if (BOARD_MCU_OVERRIDE[b]) return BOARD_MCU_OVERRIDE[b];
+    if (b.indexOf('F411') >= 0) return 'STM32F411';
+    if (b.indexOf('F405') >= 0) return 'STM32F405';
+    if (b.indexOf('F722') >= 0) return 'STM32F722';
+    if (b.indexOf('F745') >= 0) return 'STM32F745';
+    if (/F7\d/.test(b)) return 'STM32F745';
+    if (/F4\d/.test(b)) return 'STM32F405';
+    if (/F4$/.test(b)) return 'STM32F405';
+    if (/F7$/.test(b)) return 'STM32F745';
+    return null;
+  }
+
+  function groupOf(name) {
+    if (name === 'MOTOR') return 'motor';
+    if (name === 'SERVO') return 'servo';
+    if (name === 'SERIAL_TX' || name === 'SERIAL_RX' || name === 'ESCSERIAL' || name === 'SOFTSERIAL') return 'serial';
+    if (name === 'PPM' || name === 'PWM') return 'input';
+    if (name === 'LED' || name === 'LED_STRIP') return 'led';
+    return 'other';
+  }
+
+  /* ---- parse a CLI dump (resource show all / diff / target text) ---- */
+  function parseDump(text) {
+    var st = {
+      boardName: null, manufacturerId: null,
+      resources: [],          // ordered; recs updated in place on override
+      resMap: {},             // "NAME idx" -> rec
+      timers: {},             // pin -> AF string
+      dmaPins: {},            // pin -> option index
+      dmaOther: [],           // raw lines (e.g. "dma ADC 1 1")
+      badLines: [],
+      settings: {}
+    };
+    var lines = String(text == null ? '' : text).split(/\r?\n/);
+    lines.forEach(function (rawLine, i) {
+      var line = rawLine, hash = line.indexOf('#');
+      if (hash >= 0) line = line.slice(0, hash);
+      line = line.trim();
+      if (!line) return;
+      var m;
+      if ((m = line.match(/^set\s+(\w+)\s*=\s*(\S+)/i))) { st.settings[m[1].toLowerCase()] = m[2]; return; }
+      /* 'resource show' 출력: A09: SERIAL_TX 1 */
+      if ((m = line.match(/^([A-I]\d\d):\s+([A-Z_0-9]+?)(?:\s+(\d+))?$/))) {
+        if (m[2] === 'FREE') return;
+        line = 'resource ' + m[2] + ' ' + (m[3] || 1) + ' ' + m[1];
+      }
+      if ((m = line.match(/^timer\s+(\S+)\s+NONE$/i))) { var tn = pinToken(m[1]); if (tn.pin) delete st.timers[tn.pin]; return; }
+      if ((m = line.match(/^dma\s+pin\s+(\S+)\s+NONE$/i))) { var dn = pinToken(m[1]); if (dn.pin) delete st.dmaPins[dn.pin]; return; }
+      if (/^dma\s+\S+\s+\d+\s+NONE$/i.test(line)) return;
+      if ((m = line.match(/^board_name\s+(\S+)$/i))) { st.boardName = m[1]; return; }
+      if ((m = line.match(/^manufacturer_id\s+(\S+)$/i))) { st.manufacturerId = m[1]; return; }
+      if ((m = line.match(/^resource\s+([A-Za-z_][A-Za-z_0-9]*)(?:\s+(\d+))?\s+(\S+)$/i))) {
+        var name = m[1].toUpperCase(), idx = m[2] ? parseInt(m[2], 10) : 1;
+        var tok = pinToken(m[3]);
+        var key = name + ' ' + idx;
+        var rec = { name: name, idx: idx, pin: tok.pin, raw: tok.bad ? m[3] : null, bad: !!tok.bad, line: i + 1 };
+        if (st.resMap[key]) Object.assign(st.resMap[key], rec);
+        else { st.resMap[key] = rec; st.resources.push(rec); }
+        return;
+      }
+      if ((m = line.match(/^timer\s+([A-Za-z0-9]+)\s+AF\s*(\d+)\s*$/i))) {
+        var pt = pinToken(m[1]);
+        if (pt.pin) st.timers[pt.pin] = String(parseInt(m[2], 10));
+        else st.badLines.push({ line: i + 1, text: rawLine.trim() });
+        return;
+      }
+      if ((m = line.match(/^dma\s+pin\s+([A-Za-z0-9]+)\s+(\d+)\s*$/i))) {
+        var pd = pinToken(m[1]);
+        if (pd.pin) st.dmaPins[pd.pin] = parseInt(m[2], 10);
+        else st.badLines.push({ line: i + 1, text: rawLine.trim() });
+        return;
+      }
+      if ((m = line.match(/^dma\s+(\S+)\s+(\d+)\s+(\d+)\s*$/i))) {
+        st.dmaOther.push(rawLine.trim());
+        return;
+      }
+      /* lines that look like a command but did not parse */
+      if (/^(resource|timer|dma)\b/i.test(line)) {
+        st.badLines.push({ line: i + 1, text: rawLine.trim() });
+      }
+      /* set/feature/etc: ignored */
+    });
+    return st;
+  }
+
+  /* ================================================================
+   * REMAP ENGINE
+   * 하드웨어 표는 Betaflight timer_stm32f4xx/f7xx.c, dma_reqmap_mcu.c,
+   * serial_uart_stm32f4xx/f7xx.c 기준
+   * ================================================================ */
+  var OUT = { MOTOR: 'motor', SERVO: 'servo', LED_STRIP: 'led', FREQ: 'freq', FREQ_SENSOR: 'freq' };
+  var INPUT = { PPM: 1, PWM: 1, FREQ: 1, FREQ_SENSOR: 1 };
+  var FIXED = /^(SPI_|I2C_|ADC_|SDIO_|USB$|SWD)/;   /* 하드웨어 고정 기능: 옮기기 대상 아님 */
+  var ORDER = { MOTOR: 0, AUTO: 0.5, SERVO: 1, SERIAL_TX: 2, SERIAL_RX: 2, LED_STRIP: 3, LED: 4, PPM: 5, PWM: 5 };
+
+  function nameOf(k) { return k.split(' ')[0]; }
+  function idxOf(k) { return parseInt(k.split(' ')[1], 10); }
+  function rank(k) { var r = ORDER[nameOf(k)]; return r == null ? 9 : r; }
+  function cmpFunc(a, b) {
+    return rank(a) - rank(b) || (rank(a) === 2 ? idxOf(a) - idxOf(b) : 0) ||
+      (nameOf(a) === nameOf(b) ? idxOf(a) - idxOf(b) : (nameOf(a) === 'SERIAL_TX' ? -1 : nameOf(b) === 'SERIAL_TX' ? 1 : nameOf(a) < nameOf(b) ? -1 : 1));
+  }
+
+  function uartPins(mcuId) {
+    var f4 = mcuId === 'STM32F405' || mcuId === 'STM32F411', f411 = mcuId === 'STM32F411';
+    var u = {
+      1: { TX: ['A09', 'B06'], RX: ['A10', 'B07'] },
+      2: { TX: ['A02', 'D05'], RX: ['A03', 'D06'] },
+      3: { TX: ['B10', 'C10', 'D08'], RX: ['B11', 'C11', 'D09'] },
+      4: { TX: ['A00', 'C10'], RX: ['A01', 'C11'] },
+      5: { TX: ['C12'], RX: ['D02'] },
+      6: { TX: ['C06'], RX: ['C07'] }
+    };
+    if (f411) {
+      u = { 1: u[1], 2: u[2], 6: u[6] };
+      u[1].TX.push('A15'); u[1].RX.push('B03'); u[6].TX.push('A11'); u[6].RX.push('A12');
+    }
+    if (!f4 && mcuId === 'STM32F745') { u[7] = { TX: ['E08'], RX: ['E07'] }; u[8] = { TX: ['E01'], RX: ['E00'] }; }
+    return u;
+  }
+
+  function T(DATA, mcuId, pin) { return ((DATA.mcus[mcuId] || {}).timers || {})[pin] || {}; }
+  function D(DATA, mcuId, pin) { return ((DATA.mcus[mcuId] || {}).dma || {})[pin] || {}; }
+  function chanId(t) { return t.replace(/N$/, ''); }
+  function timId(t) { return t.split(' ')[0]; }
+  function stream(s) { return s.replace(/ Channel.*/, ''); }
+
+  function hasPin(mcuId, DATA, pin) {
+    return DATA.pins.indexOf(pin) >= 0 && !(mcuId === 'STM32F411' && 'ABC'.indexOf(pin[0]) < 0);
+  }
+  /* 소프트시리얼(UART 11+)은 타이머 핀이면 가능 */
+  function needsTimer(k) { var n = nameOf(k); return !!(OUT[n] || INPUT[n]) || (n.indexOf('SERIAL_') === 0 && idxOf(k) > 10); }
+
+  function afOptions(DATA, mcuId, pin, k) {
+    var n = nameOf(k), t = T(DATA, mcuId, pin), d = D(DATA, mcuId, pin);
+    return AFS.filter(function (af) {
+      if (!t[af]) return false;
+      if (n === 'LED_STRIP' && !(d[af] || []).length) return false;  /* WS2811은 DMA 필수 */
+      if (INPUT[n] && /N$/.test(t[af])) return false;                /* 상보(N) 채널은 입력 불가 */
+      return true;
+    });
+  }
+
+  function hwAllows(DATA, mcuId, pin, k) {
+    if (!hasPin(mcuId, DATA, pin)) return false;
+    var n = nameOf(k);
+    if ((n === 'SERIAL_TX' || n === 'SERIAL_RX') && idxOf(k) <= 10) {
+      var u = uartPins(mcuId)[idxOf(k)];
+      return !!u && u[n.slice(7)].indexOf(pin) >= 0;
+    }
+    if (needsTimer(k)) return afOptions(DATA, mcuId, pin, k).length > 0;
+    return !FIXED.test(n);
+  }
+
+  function funcAtPin(state) {
+    var m = {};
+    Object.keys(state.funcPin).forEach(function (k) {
+      var p = state.funcPin[k];
+      if (p) (m[p] = m[p] || []).push(k);
+    });
+    Object.keys(m).forEach(function (p) { m[p].sort(cmpFunc); });
+    return m;
+  }
+
+  /* 핀마다 타이머를 실제로 쓰는 기능 하나 (우선순위: 모터 > 서보 > LED_STRIP > 입력) */
+  function timerUsers(state) {
+    var at = funcAtPin(state), list = [];
+    Object.keys(at).forEach(function (p) {
+      var k = at[p].filter(needsTimer)[0];
+      if (k) list.push({ key: k, pin: p });
+    });
+    return list.sort(function (a, b) { return cmpFunc(a.key, b.key); });
+  }
+
+  /* 모든 타이머 사용 핀의 AF / DMA 옵션 결정: 덤프·사용자 선택 우선, 나머지는 충돌 회피 */
+  function solve(state, DATA, mcuId, skip) {
+    var res = {}, chan = {}, tim = { motor: {}, servo: {}, led: {}, freq: {} }, streams = {};
+    var view = state;
+    if (skip) {  /* 옮길 기능만 빼고, 같은 핀에 남는 기능은 계속 타이머를 씀 */
+      var fp = Object.assign({}, state.funcPin); fp[skip.key] = null;
+      view = { funcPin: fp };
+    }
+    var users = timerUsers(view).filter(function (u) { return !skip || u.pin !== skip.pin; });
+    function explicit(u) { var a = state.pinAF[u.pin]; return a != null && afOptions(DATA, mcuId, u.pin, u.key).indexOf(a) >= 0; }
+    function place(u, af) {
+      var t = T(DATA, mcuId, u.pin)[af], n = nameOf(u.key), list = D(DATA, mcuId, u.pin)[af] || [];
+      var needDma = n === 'MOTOR' || n === 'LED_STRIP', di = null;
+      var chosen = state.pinDma[u.pin];
+      if (chosen != null && list[chosen] && af === state.pinAF[u.pin]) di = chosen;
+      else if (list.length && needDma) {
+        di = 0;
+        for (var i = 0; i < list.length; i++) if (!streams[stream(list[i])]) { di = i; break; }
+      }
+      // PWM 서보의 기존 DMA 매핑은 CLI에 보존하되 스트림을 예약하지 않는다.
+      const dmaStream = di != null && n !== 'SERVO' ? stream(list[di]) : null;
+      res[u.pin] = { key: u.key, pin: u.pin, af: af, timer: t, dmaIdx: di, dmaStr: di != null ? list[di] : null, dmaStream };
+      chan[chanId(t)] = true;
+      if (OUT[n]) tim[OUT[n]][timId(t)] = true;
+      if (dmaStream) streams[dmaStream] = true;
+    }
+    const fixed = users.filter(explicit), automatic = users.filter(u => !explicit(u));
+    fixed.forEach(function (u) { place(u, state.pinAF[u.pin]); });
+    let retry = false;
+    automatic.forEach(function (u) {
+      var af = bestAF(DATA, mcuId, u.pin, u.key, { chan: chan, tim: tim, streams: streams });
+      if (af == null) return;
+      if (judge(DATA, mcuId, u.pin, u.key, af, {chan,tim,streams}).clash) retry = true;
+      place(u, af);
+    });
+    // 뒤쪽 핀에 선택지가 없으면 앞쪽 자동 AF도 다시 검토한다.
+    // 고정 AF는 유지하고, 대안이 없으면 기존 배치로 충돌을 표시한다.
+    if (retry) {
+      const pending = automatic.filter(u=>res[u.pin]);
+      const options = pending.map(u=>{
+        const preferred = res[u.pin].af;
+        return [preferred, ...afOptions(DATA,mcuId,u.pin,u.key).filter(a=>a!==preferred)];
+      });
+      const occupied = fixed.map(u=>res[u.pin]);
+      const chosen = [];
+      let budget = 2048;
+      function fits(u, af) {
+        const timer = T(DATA,mcuId,u.pin)[af];
+        return occupied.every(other=>!timerConflict(u.key,timer,other.key,other.timer));
+      }
+      function search(i) {
+        if (i === pending.length) return true;
+        if (--budget < 0) return false;
+        const u = pending[i];
+        for (const af of options[i]) {
+          if (!fits(u,af)) continue;
+          chosen[i]=af;
+          occupied.push({key:u.key,timer:T(DATA,mcuId,u.pin)[af]});
+          let possible=true;
+          for (let j=i+1; j<pending.length; j++) {
+            if (!options[j].some(a=>fits(pending[j],a))) { possible=false; break; }
+          }
+          if (possible && search(i+1)) return true;
+          occupied.pop();
+        }
+        return false;
+      }
+      if (search(0)) {
+        res={}; chan={}; tim={motor:{},servo:{},led:{},freq:{}}; streams={};
+        fixed.forEach(u=>place(u,state.pinAF[u.pin]));
+        pending.forEach((u,i)=>place(u,chosen[i]));
+      }
+    }
+    return { pins: res, chan: chan, tim: tim, streams: streams };
+  }
+
+  function timerConflict(key, timer, otherKey, otherTimer) {
+    const a=OUT[nameOf(key)], b=OUT[nameOf(otherKey)];
+    return chanId(timer)===chanId(otherTimer) ||
+      (a && b && a!==b && timId(timer)===timId(otherTimer));
+  }
+
+  /* AF 하나의 적합성 */
+  function judge(DATA, mcuId, pin, k, af, ctx) {
+    var t = T(DATA, mcuId, pin)[af], n = nameOf(k), group = OUT[n];
+    var list = D(DATA, mcuId, pin)[af] || [];
+    var clash = !!ctx.chan[chanId(t)];
+    if (group) Object.keys(ctx.tim).forEach(function (g) { if (g !== group && ctx.tim[g][timId(t)]) clash = true; });
+    return {
+      clash: clash, dma: list.length > 0,
+      freeStream: list.some(function (s) { return !ctx.streams[stream(s)]; }),
+      same: group && !!ctx.tim[group][timId(t)], nch: /N$/.test(t)
+    };
+  }
+
+  function bestAF(DATA, mcuId, pin, k, ctx) {
+    var best = null, motor = nameOf(k) === 'MOTOR';
+    afOptions(DATA, mcuId, pin, k).forEach(function (af) {
+      var j = judge(DATA, mcuId, pin, k, af, ctx);
+      var score = (j.clash ? 100 : 0) + (motor && !j.dma ? 20 : 0) + (motor && !j.freeStream ? 10 : 0) +
+        (j.nch ? 2 : 0) + (j.same ? 0 : 1);
+      if (!best || score < best.score) best = { af: af, score: score };
+    });
+    return best && best.af;
+  }
+
+  /* k를 pin에 놓을 수 있는가. null = 불가(목록에서 숨김). dshot: 2 가능, 1 DMA 겹침, 0 타이머 DMA 없음 */
+  function feasible(state, DATA, mcuId, pin, k, parsed) {
+    if (!editable(k) || !hwAllows(DATA, mcuId, pin, k)) return null;
+    if (state.funcPin[k] && locked(funcAtPin(state)[state.funcPin[k]])) return null;
+    if (!needsTimer(k)) return { dshot: 0 };
+    // 빈 핀으로 계산하면 다른 자동 AF가 후보의 타이머를 먼저 차지할 수 있다.
+    // 실제 배정과 같은 순서로 후보를 넣은 뒤 최종 타이머와 DMA를 검사한다.
+    const trial = {funcPin:{...state.funcPin}, pinAF:{...state.pinAF}, pinDma:{...state.pinDma}};
+    if (trial.funcPin[k] !== pin) applyAssign(trial, DATA, mcuId, pin, k, parsed);
+    const pins = solve(trial, DATA, mcuId).pins, candidate = pins[pin];
+    if (!candidate || candidate.key !== k) return null;
+    let dshot = candidate.dmaStream ? 2 : 0;
+    for (const other of Object.values(pins)) {
+      if (other.pin === pin) continue;
+      if (timerConflict(k,candidate.timer,other.key,other.timer)) return null;
+      if (dshot && candidate.dmaStream === other.dmaStream) dshot = 1;
+    }
+    return { dshot };
+  }
+
+  function buildUniverse(parsed, mCount, sCount, mcuId) {
+    var u = {};
+    function add(n, i) { u[n + ' ' + i] = true; }
+    for (var i = 1; i <= mCount; i++) add('MOTOR', i);
+    for (var i = 1; i <= sCount; i++) add('SERVO', i);
+    Object.keys(uartPins(mcuId)).forEach(function (i) { add('SERIAL_TX', i); add('SERIAL_RX', i); });
+    add('LED_STRIP', 1);
+    return Object.keys(u).sort(cmpFunc);
+  }
+
+  function editable(k) { return /^(?:(?:MOTOR|SERVO) [1-8]|SERIAL_(?:TX|RX) [1-8]|LED_STRIP 1)$/.test(k); }
+  // 기존 PPM은 해제·교체만 허용하고 새 기능 목록에는 넣지 않는다.
+  function locked(keys) { return (keys || []).some(k=>!editable(k) && !/^(AUTO|PPM) /.test(k)); }
+  function newState(parsed, mCount, sCount) {
+    var funcPin = {};
+    parsed.resources.forEach(function (r) { funcPin[r.name + ' ' + r.idx] = r.pin; });
+    return { funcPin: funcPin, pinAF: Object.assign({}, parsed.timers), pinDma: Object.assign({}, parsed.dmaPins), mCount: mCount, sCount: sCount };
+  }
+
+  /* pin에 key를 배정 (NONE = 비우기). key는 이전 핀에서 이동 */
+  function applyAssign(state, DATA, mcuId, pin, key, parsed) {
+    var at = funcAtPin(state), old = key !== 'NONE' ? state.funcPin[key] : null;
+    if (locked(at[pin]) || (key !== 'NONE' && !editable(key)) || (old && locked(at[old]))) return;
+    (at[pin] || []).forEach(function (k) { state.funcPin[k] = null; });
+    delete state.pinAF[pin]; delete state.pinDma[pin];
+    if (key === 'NONE') return;
+    state.funcPin[key] = pin;
+    if (old && !(funcAtPin(state)[old] || []).some(needsTimer)) { delete state.pinAF[old]; delete state.pinDma[old]; }
+    var oaf = parsed && parsed.timers[pin];
+    if (needsTimer(key) && oaf != null && afOptions(DATA, mcuId, pin, key).indexOf(oaf) >= 0) {
+      var j = judge(DATA, mcuId, pin, key, oaf, solve(state, DATA, mcuId, { pin: pin, key: key }));
+      if (!j.clash && (nameOf(key) !== 'MOTOR' || j.dma)) {
+        state.pinAF[pin] = oaf;
+        if (parsed.dmaPins[pin] != null) state.pinDma[pin] = parsed.dmaPins[pin];
+      }
+    }
+  }
+
+  /* 모터·서보·LED_STRIP 자동 배치. 원본 덤프에 나온 핀을 먼저 사용 */
+  function recommend(state, DATA, mcuId, parsed) {
+    var keys = [];
+    for (var i = 1; i <= state.mCount; i++) keys.push('MOTOR ' + i);
+    if (state.funcPin['LED_STRIP 1']) keys.push('LED_STRIP 1');  /* 서보보다 먼저: 원래 핀 유지 */
+    for (var i = 1; i <= state.sCount; i++) keys.push('SERVO ' + i);
+    var protectedAt = funcAtPin(state);
+    keys = keys.filter(k=>!locked(protectedAt[state.funcPin[k]]));
+    var prev = {};
+    Object.keys(state.funcPin).forEach(function (k) {
+      var p = state.funcPin[k];
+      if (p && keys.indexOf(k) >= 0) { prev[k] = p; delete state.pinAF[p]; delete state.pinDma[p]; state.funcPin[k] = null; }
+    });
+    var known = {};
+    Object.keys(parsed.timers).forEach(function (p) { known[p] = true; });
+    var unplaced = [];
+    keys.forEach(function (k) {
+      var busy = funcAtPin(state);
+      var cands = DATA.pins.filter(function (p) { return !busy[p] && hasPin(mcuId, DATA, p); });
+      cands.sort(function (a, b) {
+        return (b === prev[k]) - (a === prev[k]) || !!known[b] - !!known[a] ||
+          Object.keys(T(DATA, mcuId, a)).length - Object.keys(T(DATA, mcuId, b)).length || (a < b ? -1 : 1);
+      });
+      for (var i = 0; i < cands.length; i++) {
+        var f = feasible(state, DATA, mcuId, cands[i], k, parsed);
+        if (f && (nameOf(k) !== 'MOTOR' || f.dshot === 2)) { applyAssign(state, DATA, mcuId, cands[i], k, parsed); return; }
+      }
+      unplaced.push(k);
+    });
+    return unplaced;
+  }
+
+  var OTHER_DMA = {
+    ADC: { 1: ['DMA2 Stream 0', 'DMA2 Stream 4'], 2: ['DMA2 Stream 2', 'DMA2 Stream 3'], 3: ['DMA2 Stream 0', 'DMA2 Stream 1'] },
+    SPI_TX: { 1: ['DMA2 Stream 3', 'DMA2 Stream 5'], 2: ['DMA1 Stream 4'], 3: ['DMA1 Stream 5', 'DMA1 Stream 7'], 4: ['DMA2 Stream 1', 'DMA2 Stream 4'] }
+  };
+  function setting(parsed, name) { return ((parsed.settings || {})[name] || '').toUpperCase(); }
+
+  function validateRemap(state, DATA, mcuId, parsed) {
+    var errors = [], at = funcAtPin(state), sol = solve(state, DATA, mcuId), rows = {};
+    function push(sev, msg, pins) {
+      errors.push({ sev: sev, msg: msg });
+      (pins || []).forEach(function (p) {
+        var r = rows[p]; if (!r) return;
+        r.lv = Math.max(r.lv, LEVEL[sev]); if (r.msgs.indexOf(msg) < 0) r.msgs.push(msg);
+      });
+    }
+    var orig = {};
+    parsed.resources.forEach(function (r) { if (r.pin) (orig[r.pin] = orig[r.pin] || []).push(r.name + ' ' + r.idx); });
+    Object.keys(at).forEach(function (p) { rows[p] = { lv: 0, msgs: [] }; });
+
+    Object.keys(at).sort().forEach(function (p) {
+      var keys = at[p];
+      if (keys.some(k=>/^AUTO /.test(k))) push('warn',p+' Auto: 기능을 선택하거나 비우세요. 미지정 핀은 CLI에서 제외됩니다.',[p]);
+      keys.forEach(function (k) {
+        if (!hasPin(mcuId, DATA, p)) push('error', k + ': 핀 ' + p + ' 은(는) ' + mcuId + '에 없습니다.', [p]);
+        else if (!FIXED.test(nameOf(k)) && !hwAllows(DATA, mcuId, p, k)) push('error', k + ': ' + p + ' 핀에서는 이 기능을 쓸 수 없습니다.', [p]);
+      });
+      if (keys.length > 1) {
+        var shared = keys.every(function (k) { return (orig[p] || []).indexOf(k) >= 0; });
+        push(shared ? 'info' : 'error', '핀 ' + p + ' 공유: ' + keys.join(', ') + (shared ? ' (원본 타겟 설정 — 켠 기능 하나만 사용)' : ' — 동시에 사용할 수 없습니다.'), [p]);
+      }
+      var s = sol.pins[p];
+      if (s && parsed.timers[p] != null && state.pinAF[p] === parsed.timers[p] && s.af !== parsed.timers[p])
+        push('warn', p + ': 덤프의 AF' + parsed.timers[p] + ' 타이머는 ' + mcuId + '의 ' + s.key + '에 쓸 수 없습니다.', [p]);
+      if (s && s.key.indexOf('MOTOR') === 0 && !s.dmaStr)
+        push('warn', s.key + ' (' + p + '): 채널 DMA 없음 — Bitbang 또는 Burst 지원 여부와 자원을 확인하세요.', [p]);
+      if (keys.length && !orig[p] && parsed.resources.length && parsed.timers[p] == null)
+        push('info', p + ': 원본 덤프에 없던 핀 — 보드에 패드가 있는지 확인하세요.', [p]);
+    });
+
+    var list = Object.keys(sol.pins).map(function (p) { return sol.pins[p]; }).sort(function (a, b) { return cmpFunc(a.key, b.key); });
+    function group(f) { var g = {}; list.forEach(function (s) { var v = f(s); if (v) (g[v] = g[v] || []).push(s); }); return g; }
+    var keysOf = function (a) { return a.map(function (s) { return s.key + '(' + s.pin + ')'; }).join(', '); };
+    var pinsOf = function (a) { return a.map(function (s) { return s.pin; }); };
+
+    var byChan = group(function (s) { return chanId(s.timer); });
+    Object.keys(byChan).forEach(function (c) {
+      var a = byChan[c], outs = a.filter(function (s) { return OUT[nameOf(s.key)]; });
+      if (a.length < 2 || !outs.length) return;
+      push(outs.length > 1 ? 'error' : 'warn', '타이머 채널 ' + c + ' 중복: ' + keysOf(a), pinsOf(a));
+    });
+    var byTim = group(function (s) { return OUT[nameOf(s.key)] ? timId(s.timer) : null; });
+    Object.keys(byTim).forEach(function (t) {
+      var kinds = {};
+      byTim[t].forEach(function (s) { kinds[OUT[nameOf(s.key)]] = true; });
+      if (Object.keys(kinds).length > 1) push('error', t + ' 공유 (모터·서보·LED Strip·주파수 입력은 서로 다른 타이머 필요): ' + keysOf(byTim[t]), pinsOf(byTim[t]));
+    });
+
+    var burst = setting(parsed, 'dshot_burst') === 'ON';
+    var byDma = group(function (s) { return s.dmaStream; });
+    Object.keys(byDma).forEach(function (d) {
+      if (byDma[d].length > 1) push('warn', d + ' 중복: ' + keysOf(byDma[d]) + (burst ? ' (Burst 사용 시 TIM_UP DMA 별도 확인)' : ''), pinsOf(byDma[d]));
+    });
+    (parsed.dmaOther || []).forEach(function (line) {
+      var m = line.match(/^dma\s+(\S+)\s+(\d+)\s+(\d+)/i); if (!m) return;
+      var name = m[1].toUpperCase(), d = OTHER_DMA[name] && OTHER_DMA[name][m[2]] && OTHER_DMA[name][m[2]][m[3]];
+      if (name === 'SPI_TX' && m[2] === '1' && mcuId === 'STM32F745') d = ['DMA2 Stream 5', 'DMA2 Stream 3'][m[3]];
+      if (d && byDma[d]) push('warn', d + ' 를 ' + name + ' ' + m[2] + ' 와(과) 같이 사용: ' + keysOf(byDma[d]), pinsOf(byDma[d]));
+    });
+
+    var uarts = [];
+    Object.keys(uartPins(mcuId)).concat(Object.keys(state.funcPin).filter(function (k) { return /^SERIAL/.test(k); }).map(idxOf).map(String))
+      .filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; }).forEach(function (i) {
+        var tx = state.funcPin['SERIAL_TX ' + i] || null, rx = state.funcPin['SERIAL_RX ' + i] || null;
+        if (tx || rx) uarts.push({ idx: i, tx: tx, rx: rx });
+      });
+    parsed.resources.forEach(function (r) { if (r.bad) push('warn', 'resource ' + r.name + ' ' + r.idx + " = '" + r.raw + "' 핀 형식 인식 실패"); });
+    parsed.badLines.slice(0, 5).forEach(function (b) { push('warn', b.line + '번째 줄 해석 불가: ' + b.text); });
+
+    function count(n) { return Object.keys(state.funcPin).filter(function (k) { return nameOf(k) === n && state.funcPin[k]; }).length; }
+    function sev(s) { return errors.filter(function (e) { return e.sev === s; }).length; }
+    return { at: at, sol: sol.pins, rows: rows, errors: errors, uarts: uarts,
+      counts: { motors: count('MOTOR'), servos: count('SERVO'), uarts: uarts.length, errors: sev('error'), warns: sev('warn'), infos: sev('info') } };
+  }
+
+  function buildRemapCli(state, DATA, mcuId, parsed) {
+    var sol = solve(state, DATA, mcuId).pins, at = funcAtPin(state);
+    var orig = {}, origAt = {};
+    parsed.resources.forEach(function (r) {
+      var k = r.name + ' ' + r.idx; orig[k] = r.pin;
+      if (r.pin) (origAt[r.pin] = origAt[r.pin] || []).push(k);
+    });
+    var keys = Object.keys(state.funcPin).filter(k=>!parsed.inav || (editable(k) && !locked(at[state.funcPin[k]]))).sort(cmpFunc);
+    if (parsed.inav) Object.keys(sol).forEach(p=>{ if(locked(at[p])) delete sol[p]; });
+    function tline(p) { return 'timer ' + p + ' AF' + sol[p].af + '   # ' + sol[p].timer + ' (' + sol[p].key + ')'; }
+    function dline(p) { return 'dma pin ' + p + ' ' + sol[p].dmaIdx + '   # ' + sol[p].dmaStr; }
+
+    var frees = [], assigns = [], dmaNone = [], tNone = [], tSet = [], dSet = [];
+    keys.forEach(function (k) {
+      var now = state.funcPin[k] || null, was = orig[k] || null;
+      if (now === was) return;
+      if (was) frees.push('resource ' + k + ' NONE');
+      if (now) assigns.push('resource ' + k + ' ' + now);
+    });
+    var pins = Object.keys(Object.assign({}, at, origAt, parsed.timers)).sort();
+    pins.forEach(function (p) {
+      var changed = (at[p] || []).slice().sort().join() !== (origAt[p] || []).slice().sort().join();
+      var s = sol[p], oaf = parsed.timers[p], od = parsed.dmaPins[p];
+      if (!s) {
+        if (changed && od != null) dmaNone.push('dma pin ' + p + ' NONE');
+        if (changed && oaf != null) tNone.push('timer ' + p + ' NONE');
+        return;
+      }
+      var userAF = state.pinAF[p] != null && state.pinAF[p] !== oaf;
+      var userDMA = state.pinDma[p] != null && state.pinDma[p] !== od;
+      if (!changed && !userAF && !userDMA) return;
+      var afChanged = s.af !== oaf;
+      if (afChanged) tSet.push(tline(p));
+      if (s.dmaIdx != null) { if (afChanged || s.dmaIdx !== od) dSet.push(dline(p)); }
+      else if (od != null && afChanged) dmaNone.push('dma pin ' + p + ' NONE');
+    });
+    var blocks = [frees.concat(dmaNone, tNone), assigns, tSet, dSet].filter(function (b) { return b.length; });
+    var diff = blocks.length ? blocks.map(function (b) { return b.join('\n'); }).join('\n\n') + '\n\nsave' : '# 변경사항 없음';
+
+    var full = [];
+    if(parsed.inav) {
+      diff='# INAV 입력: Betaflight 원본 덤프가 없어 변경분을 계산할 수 없습니다.\n# 아래 핀 배치를 실제 Betaflight의 resource / timer / dma와 대조하세요.';
+      full.push('# Betaflight CLI · INAV에서 변환한 핀만 표시 (기존 할당 해제 및 save 별도)');
+      const pending=Object.keys(at).filter(p=>at[p].some(k=>/^AUTO /.test(k)));
+      if(pending.length) full.push('# 미지정 출력 제외: '+pending.join(', '));
+    }
+    if (!parsed.inav && parsed.boardName) full.push('board_name ' + parsed.boardName);
+    if (parsed.manufacturerId) full.push('manufacturer_id ' + parsed.manufacturerId);
+    full.push('', '# resources');
+    keys.forEach(function (k) { if (state.funcPin[k]) full.push('resource ' + k + ' ' + state.funcPin[k]); });
+    const timers={}, dma={};
+    if(!parsed.inav) {
+      Object.keys(state.pinAF).forEach(p=>timers[p]='timer '+p+' AF'+state.pinAF[p]);
+      Object.keys(state.pinDma).forEach(p=>dma[p]='dma pin '+p+' '+state.pinDma[p]);
+    }
+    Object.keys(sol).forEach(p=>{
+      if(locked(at[p])) return;
+      timers[p]=tline(p);
+      if(sol[p].dmaIdx!=null) dma[p]=dline(p);
+    });
+    if(Object.keys(timers).length) full.push('', '# timers', ...Object.keys(timers).sort().map(p=>timers[p]));
+    if(parsed.dmaOther.length || Object.keys(dma).length) full.push('', '# dma', ...parsed.dmaOther,...Object.keys(dma).sort().map(p=>dma[p]));
+    return { full: full.join('\n'), diff: diff };
+  }
+
+  return {
+    locked: locked, editable: editable, AFS: AFS, LEVEL: LEVEL, OUT: OUT, pinToken: pinToken, guessMcu: guessMcu, parseDump: parseDump,
+    nameOf: nameOf, cmpFunc: cmpFunc, needsTimer: needsTimer, afOptions: afOptions, hasPin: hasPin, uartPins: uartPins,
+    funcAtPin: funcAtPin, solve: solve, feasible: feasible, buildUniverse: buildUniverse, newState: newState,
+    applyAssign: applyAssign, recommend: recommend, validateRemap: validateRemap, buildRemapCli: buildRemapCli,
+    setting: setting
+  };
+});
+</script>
+<script>var APP_DATA = {"mcus": {"STM32F405": {"timers": {"A00": {"1": "TIM2 CH1", "2": "TIM5 CH1"}, "A01": {"1": "TIM2 CH2", "2": "TIM5 CH2"}, "A02": {"1": "TIM2 CH3", "2": "TIM5 CH3", "3": "TIM9 CH1"}, "A03": {"1": "TIM2 CH4", "2": "TIM5 CH4", "3": "TIM9 CH2"}, "A04": {}, "A05": {"1": "TIM2 CH1", "3": "TIM8 CH1N"}, "A06": {"2": "TIM3 CH1", "9": "TIM13 CH1"}, "A07": {"1": "TIM1 CH1N", "2": "TIM3 CH2", "3": "TIM8 CH1N", "9": "TIM14 CH1"}, "A08": {"1": "TIM1 CH1"}, "A09": {"1": "TIM1 CH2"}, "A10": {"1": "TIM1 CH3"}, "A11": {"1": "TIM1 CH4"}, "A12": {}, "A13": {}, "A14": {}, "A15": {"1": "TIM2 CH1"}, "B00": {"1": "TIM1 CH2N", "2": "TIM3 CH3", "3": "TIM8 CH2N"}, "B01": {"1": "TIM1 CH3N", "2": "TIM3 CH4", "3": "TIM8 CH3N"}, "B02": {}, "B03": {"1": "TIM2 CH2"}, "B04": {"2": "TIM3 CH1"}, "B05": {"2": "TIM3 CH2"}, "B06": {"2": "TIM4 CH1"}, "B07": {"2": "TIM4 CH2"}, "B08": {"2": "TIM4 CH3", "3": "TIM10 CH1"}, "B09": {"2": "TIM4 CH4", "3": "TIM11 CH1"}, "B10": {"1": "TIM2 CH3"}, "B11": {"1": "TIM2 CH4"}, "B12": {}, "B13": {"1": "TIM1 CH1N"}, "B14": {"1": "TIM1 CH2N", "3": "TIM8 CH2N", "9": "TIM12 CH1"}, "B15": {"1": "TIM1 CH3N", "3": "TIM8 CH3N", "9": "TIM12 CH2"}, "C00": {}, "C01": {}, "C02": {}, "C03": {}, "C04": {}, "C05": {}, "C06": {"2": "TIM3 CH1", "3": "TIM8 CH1"}, "C07": {"2": "TIM3 CH2", "3": "TIM8 CH2"}, "C08": {"2": "TIM3 CH3", "3": "TIM8 CH3"}, "C09": {"2": "TIM3 CH4", "3": "TIM8 CH4"}, "C10": {}, "C11": {}, "C12": {}, "C13": {}, "C14": {}, "C15": {}, "D00": {}, "D01": {}, "D02": {}, "D03": {}, "D04": {}, "D05": {}, "D06": {}, "D07": {}, "D08": {}, "D09": {}, "D10": {}, "D11": {}, "D12": {"2": "TIM4 CH1"}, "D13": {"2": "TIM4 CH2"}, "D14": {"2": "TIM4 CH3"}, "D15": {"2": "TIM4 CH4"}, "E00": {}, "E01": {}, "E02": {}, "E03": {}, "E04": {}, "E05": {"3": "TIM9 CH1"}, "E06": {"3": "TIM9 CH2"}, "E07": {}, "E08": {"1": "TIM1 CH1N"}, "E09": {"1": "TIM1 CH1"}, "E10": {"1": "TIM1 CH2N"}, "E11": {"1": "TIM1 CH2"}, "E12": {"1": "TIM1 CH3N"}, "E13": {"1": "TIM1 CH3"}, "E14": {"1": "TIM1 CH4"}, "E15": {}}, "dma": {"A00": {"1": ["DMA1 Stream 5 Channel 3"], "2": ["DMA1 Stream 2 Channel 6"]}, "A01": {"1": ["DMA1 Stream 6 Channel 3"], "2": ["DMA1 Stream 4 Channel 6"]}, "A02": {"1": ["DMA1 Stream 1 Channel 3"], "2": ["DMA1 Stream 0 Channel 6"]}, "A03": {"1": ["DMA1 Stream 7 Channel 3", "DMA1 Stream 6 Channel 3"], "2": ["DMA1 Stream 1 Channel 6", "DMA1 Stream 3 Channel 6"]}, "A04": {}, "A05": {"1": ["DMA1 Stream 5 Channel 3"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "A06": {"2": ["DMA1 Stream 4 Channel 5"]}, "A07": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"], "2": ["DMA1 Stream 5 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "A08": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "A09": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "A10": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "A11": {"1": ["DMA2 Stream 4 Channel 6"]}, "A12": {}, "A13": {}, "A14": {}, "A15": {"1": ["DMA1 Stream 5 Channel 3"]}, "B00": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"], "2": ["DMA1 Stream 7 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "B01": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"], "2": ["DMA1 Stream 2 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "B02": {}, "B03": {"1": ["DMA1 Stream 6 Channel 3"]}, "B04": {"2": ["DMA1 Stream 4 Channel 5"]}, "B05": {"2": ["DMA1 Stream 5 Channel 5"]}, "B06": {"2": ["DMA1 Stream 0 Channel 2"]}, "B07": {"2": ["DMA1 Stream 3 Channel 2"]}, "B08": {"2": ["DMA1 Stream 7 Channel 2"]}, "B09": {}, "B10": {"1": ["DMA1 Stream 1 Channel 3"]}, "B11": {"1": ["DMA1 Stream 7 Channel 3", "DMA1 Stream 6 Channel 3"]}, "B12": {}, "B13": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "B14": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "B15": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "C00": {}, "C01": {}, "C02": {}, "C03": {}, "C04": {}, "C05": {}, "C06": {"2": ["DMA1 Stream 4 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "C07": {"2": ["DMA1 Stream 5 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "C08": {"2": ["DMA1 Stream 7 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "C09": {"2": ["DMA1 Stream 2 Channel 5"], "3": ["DMA2 Stream 7 Channel 7"]}, "C10": {}, "C11": {}, "C12": {}, "C13": {}, "C14": {}, "C15": {}, "D00": {}, "D01": {}, "D02": {}, "D03": {}, "D04": {}, "D05": {}, "D06": {}, "D07": {}, "D08": {}, "D09": {}, "D10": {}, "D11": {}, "D12": {"2": ["DMA1 Stream 0 Channel 2"]}, "D13": {"2": ["DMA1 Stream 3 Channel 2"]}, "D14": {"2": ["DMA1 Stream 7 Channel 2"]}, "D15": {}, "E00": {}, "E01": {}, "E02": {}, "E03": {}, "E04": {}, "E05": {}, "E06": {}, "E07": {}, "E08": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "E09": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "E10": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "E11": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "E12": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "E13": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "E14": {"1": ["DMA2 Stream 4 Channel 6"]}, "E15": {}}}, "STM32F411": {"timers": {"A00": {"1": "TIM2 CH1", "2": "TIM5 CH1"}, "A01": {"1": "TIM2 CH2", "2": "TIM5 CH2"}, "A02": {"1": "TIM2 CH3", "2": "TIM5 CH3", "3": "TIM9 CH1"}, "A03": {"1": "TIM2 CH4", "2": "TIM5 CH4", "3": "TIM9 CH2"}, "A04": {}, "A05": {"1": "TIM2 CH1"}, "A06": {"2": "TIM3 CH1"}, "A07": {"1": "TIM1 CH1N", "2": "TIM3 CH2"}, "A08": {"1": "TIM1 CH1"}, "A09": {"1": "TIM1 CH2"}, "A10": {"1": "TIM1 CH3"}, "A11": {"1": "TIM1 CH4"}, "A12": {}, "A13": {}, "A14": {}, "A15": {"1": "TIM2 CH1"}, "B00": {"1": "TIM1 CH2N", "2": "TIM3 CH3"}, "B01": {"1": "TIM1 CH3N", "2": "TIM3 CH4"}, "B02": {}, "B03": {"1": "TIM2 CH2"}, "B04": {"2": "TIM3 CH1"}, "B05": {"2": "TIM3 CH2"}, "B06": {"2": "TIM4 CH1"}, "B07": {"2": "TIM4 CH2"}, "B08": {"2": "TIM4 CH3", "3": "TIM10 CH1"}, "B09": {"2": "TIM4 CH4", "3": "TIM11 CH1"}, "B10": {"1": "TIM2 CH3"}, "B11": {"1": "TIM2 CH4"}, "B12": {}, "B13": {"1": "TIM1 CH1N"}, "B14": {"1": "TIM1 CH2N"}, "B15": {"1": "TIM1 CH3N"}, "C00": {}, "C01": {}, "C02": {}, "C03": {}, "C04": {}, "C05": {}, "C06": {"2": "TIM3 CH1"}, "C07": {"2": "TIM3 CH2"}, "C08": {"2": "TIM3 CH3"}, "C09": {"2": "TIM3 CH4"}, "C10": {}, "C11": {}, "C12": {}, "C13": {}, "C14": {}, "C15": {}, "D00": {}, "D01": {}, "D02": {}, "D03": {}, "D04": {}, "D05": {}, "D06": {}, "D07": {}, "D08": {}, "D09": {}, "D10": {}, "D11": {}, "D12": {"2": "TIM4 CH1"}, "D13": {"2": "TIM4 CH2"}, "D14": {"2": "TIM4 CH3"}, "D15": {"2": "TIM4 CH4"}, "E00": {}, "E01": {}, "E02": {}, "E03": {}, "E04": {}, "E05": {"3": "TIM9 CH1"}, "E06": {"3": "TIM9 CH2"}, "E07": {}, "E08": {"1": "TIM1 CH1N"}, "E09": {"1": "TIM1 CH1"}, "E10": {"1": "TIM1 CH2N"}, "E11": {"1": "TIM1 CH2"}, "E12": {"1": "TIM1 CH3N"}, "E13": {"1": "TIM1 CH3"}, "E14": {"1": "TIM1 CH4"}, "E15": {}}, "dma": {"A00": {"1": ["DMA1 Stream 5 Channel 3"], "2": ["DMA1 Stream 2 Channel 6"]}, "A01": {"1": ["DMA1 Stream 6 Channel 3"], "2": ["DMA1 Stream 4 Channel 6"]}, "A02": {"1": ["DMA1 Stream 1 Channel 3"], "2": ["DMA1 Stream 0 Channel 6"]}, "A03": {"1": ["DMA1 Stream 7 Channel 3", "DMA1 Stream 6 Channel 3"], "2": ["DMA1 Stream 1 Channel 6", "DMA1 Stream 3 Channel 6"]}, "A04": {}, "A05": {"1": ["DMA1 Stream 5 Channel 3"]}, "A06": {"2": ["DMA1 Stream 4 Channel 5"]}, "A07": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"], "2": ["DMA1 Stream 5 Channel 5"]}, "A08": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "A09": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "A10": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "A11": {"1": ["DMA2 Stream 4 Channel 6"]}, "A12": {}, "A13": {}, "A14": {}, "A15": {"1": ["DMA1 Stream 5 Channel 3"]}, "B00": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"], "2": ["DMA1 Stream 7 Channel 5"]}, "B01": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"], "2": ["DMA1 Stream 2 Channel 5"]}, "B02": {}, "B03": {"1": ["DMA1 Stream 6 Channel 3"]}, "B04": {"2": ["DMA1 Stream 4 Channel 5"]}, "B05": {"2": ["DMA1 Stream 5 Channel 5"]}, "B06": {"2": ["DMA1 Stream 0 Channel 2"]}, "B07": {"2": ["DMA1 Stream 3 Channel 2"]}, "B08": {"2": ["DMA1 Stream 7 Channel 2"]}, "B09": {}, "B10": {"1": ["DMA1 Stream 1 Channel 3"]}, "B11": {"1": ["DMA1 Stream 7 Channel 3", "DMA1 Stream 6 Channel 3"]}, "B12": {}, "B13": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "B14": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "B15": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "C00": {}, "C01": {}, "C02": {}, "C03": {}, "C04": {}, "C05": {}, "C06": {"2": ["DMA1 Stream 4 Channel 5"]}, "C07": {"2": ["DMA1 Stream 5 Channel 5"]}, "C08": {"2": ["DMA1 Stream 7 Channel 5"]}, "C09": {"2": ["DMA1 Stream 2 Channel 5"]}, "C10": {}, "C11": {}, "C12": {}, "C13": {}, "C14": {}, "C15": {}, "D00": {}, "D01": {}, "D02": {}, "D03": {}, "D04": {}, "D05": {}, "D06": {}, "D07": {}, "D08": {}, "D09": {}, "D10": {}, "D11": {}, "D12": {"2": ["DMA1 Stream 0 Channel 2"]}, "D13": {"2": ["DMA1 Stream 3 Channel 2"]}, "D14": {"2": ["DMA1 Stream 7 Channel 2"]}, "D15": {}, "E00": {}, "E01": {}, "E02": {}, "E03": {}, "E04": {}, "E05": {}, "E06": {}, "E07": {}, "E08": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "E09": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "E10": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "E11": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "E12": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "E13": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "E14": {"1": ["DMA2 Stream 4 Channel 6"]}, "E15": {}}}, "STM32F722": {"timers": {"A00": {"1": "TIM2 CH1", "2": "TIM5 CH1"}, "A01": {"1": "TIM2 CH2", "2": "TIM5 CH2"}, "A02": {"1": "TIM2 CH3", "2": "TIM5 CH3", "3": "TIM9 CH1"}, "A03": {"1": "TIM2 CH4", "2": "TIM5 CH4", "3": "TIM9 CH2"}, "A04": {}, "A05": {"1": "TIM2 CH1", "3": "TIM8 CH1N"}, "A06": {"2": "TIM3 CH1", "9": "TIM13 CH1"}, "A07": {"1": "TIM1 CH1N", "2": "TIM3 CH2", "3": "TIM8 CH1N", "9": "TIM14 CH1"}, "A08": {"1": "TIM1 CH1"}, "A09": {"1": "TIM1 CH2"}, "A10": {"1": "TIM1 CH3"}, "A11": {"1": "TIM1 CH4"}, "A12": {}, "A13": {}, "A14": {}, "A15": {"1": "TIM2 CH1"}, "B00": {"1": "TIM1 CH2N", "2": "TIM3 CH3", "3": "TIM8 CH2N"}, "B01": {"1": "TIM1 CH3N", "2": "TIM3 CH4", "3": "TIM8 CH3N"}, "B02": {}, "B03": {"1": "TIM2 CH2"}, "B04": {"2": "TIM3 CH1"}, "B05": {"2": "TIM3 CH2"}, "B06": {"2": "TIM4 CH1"}, "B07": {"2": "TIM4 CH2"}, "B08": {"2": "TIM4 CH3", "3": "TIM10 CH1"}, "B09": {"2": "TIM4 CH4", "3": "TIM11 CH1"}, "B10": {"1": "TIM2 CH3"}, "B11": {"1": "TIM2 CH4"}, "B12": {}, "B13": {"1": "TIM1 CH1N"}, "B14": {"1": "TIM1 CH2N", "3": "TIM8 CH2N", "9": "TIM12 CH1"}, "B15": {"1": "TIM1 CH3N", "3": "TIM8 CH3N", "9": "TIM12 CH2"}, "C00": {}, "C01": {}, "C02": {}, "C03": {}, "C04": {}, "C05": {}, "C06": {"2": "TIM3 CH1", "3": "TIM8 CH1"}, "C07": {"2": "TIM3 CH2", "3": "TIM8 CH2"}, "C08": {"2": "TIM3 CH3", "3": "TIM8 CH3"}, "C09": {"2": "TIM3 CH4", "3": "TIM8 CH4"}, "C10": {}, "C11": {}, "C12": {}, "C13": {}, "C14": {}, "C15": {}, "D00": {}, "D01": {}, "D02": {}, "D03": {}, "D04": {}, "D05": {}, "D06": {}, "D07": {}, "D08": {}, "D09": {}, "D10": {}, "D11": {}, "D12": {"2": "TIM4 CH1"}, "D13": {"2": "TIM4 CH2"}, "D14": {"2": "TIM4 CH3"}, "D15": {"2": "TIM4 CH4"}, "E00": {}, "E01": {}, "E02": {}, "E03": {}, "E04": {}, "E05": {"3": "TIM9 CH1"}, "E06": {"3": "TIM9 CH2"}, "E07": {}, "E08": {"1": "TIM1 CH1N"}, "E09": {"1": "TIM1 CH1"}, "E10": {"1": "TIM1 CH2N"}, "E11": {"1": "TIM1 CH2"}, "E12": {"1": "TIM1 CH3N"}, "E13": {"1": "TIM1 CH3"}, "E14": {"1": "TIM1 CH4"}, "E15": {}}, "dma": {"A00": {"1": ["DMA1 Stream 5 Channel 3"], "2": ["DMA1 Stream 2 Channel 6"]}, "A01": {"1": ["DMA1 Stream 6 Channel 3"], "2": ["DMA1 Stream 4 Channel 6"]}, "A02": {"1": ["DMA1 Stream 1 Channel 3"], "2": ["DMA1 Stream 0 Channel 6"]}, "A03": {"1": ["DMA1 Stream 7 Channel 3", "DMA1 Stream 6 Channel 3"], "2": ["DMA1 Stream 1 Channel 6", "DMA1 Stream 3 Channel 6"]}, "A04": {}, "A05": {"1": ["DMA1 Stream 5 Channel 3"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "A06": {"2": ["DMA1 Stream 4 Channel 5"]}, "A07": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"], "2": ["DMA1 Stream 5 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "A08": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "A09": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "A10": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "A11": {"1": ["DMA2 Stream 4 Channel 6"]}, "A12": {}, "A13": {}, "A14": {}, "A15": {"1": ["DMA1 Stream 5 Channel 3"]}, "B00": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"], "2": ["DMA1 Stream 7 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "B01": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"], "2": ["DMA1 Stream 2 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "B02": {}, "B03": {"1": ["DMA1 Stream 6 Channel 3"]}, "B04": {"2": ["DMA1 Stream 4 Channel 5"]}, "B05": {"2": ["DMA1 Stream 5 Channel 5"]}, "B06": {"2": ["DMA1 Stream 0 Channel 2"]}, "B07": {"2": ["DMA1 Stream 3 Channel 2"]}, "B08": {"2": ["DMA1 Stream 7 Channel 2"]}, "B09": {}, "B10": {"1": ["DMA1 Stream 1 Channel 3"]}, "B11": {"1": ["DMA1 Stream 7 Channel 3", "DMA1 Stream 6 Channel 3"]}, "B12": {}, "B13": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "B14": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "B15": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "C00": {}, "C01": {}, "C02": {}, "C03": {}, "C04": {}, "C05": {}, "C06": {"2": ["DMA1 Stream 4 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "C07": {"2": ["DMA1 Stream 5 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "C08": {"2": ["DMA1 Stream 7 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "C09": {"2": ["DMA1 Stream 2 Channel 5"], "3": ["DMA2 Stream 7 Channel 7"]}, "C10": {}, "C11": {}, "C12": {}, "C13": {}, "C14": {}, "C15": {}, "D00": {}, "D01": {}, "D02": {}, "D03": {}, "D04": {}, "D05": {}, "D06": {}, "D07": {}, "D08": {}, "D09": {}, "D10": {}, "D11": {}, "D12": {"2": ["DMA1 Stream 0 Channel 2"]}, "D13": {"2": ["DMA1 Stream 3 Channel 2"]}, "D14": {"2": ["DMA1 Stream 7 Channel 2"]}, "D15": {}, "E00": {}, "E01": {}, "E02": {}, "E03": {}, "E04": {}, "E05": {}, "E06": {}, "E07": {}, "E08": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "E09": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "E10": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "E11": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "E12": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "E13": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "E14": {"1": ["DMA2 Stream 4 Channel 6"]}, "E15": {}}}, "STM32F745": {"timers": {"A00": {"1": "TIM2 CH1", "2": "TIM5 CH1"}, "A01": {"1": "TIM2 CH2", "2": "TIM5 CH2"}, "A02": {"1": "TIM2 CH3", "2": "TIM5 CH3", "3": "TIM9 CH1"}, "A03": {"1": "TIM2 CH4", "2": "TIM5 CH4", "3": "TIM9 CH2"}, "A04": {}, "A05": {"1": "TIM2 CH1", "3": "TIM8 CH1N"}, "A06": {"2": "TIM3 CH1", "9": "TIM13 CH1"}, "A07": {"1": "TIM1 CH1N", "2": "TIM3 CH2", "3": "TIM8 CH1N", "9": "TIM14 CH1"}, "A08": {"1": "TIM1 CH1"}, "A09": {"1": "TIM1 CH2"}, "A10": {"1": "TIM1 CH3"}, "A11": {"1": "TIM1 CH4"}, "A12": {}, "A13": {}, "A14": {}, "A15": {"1": "TIM2 CH1"}, "B00": {"1": "TIM1 CH2N", "2": "TIM3 CH3", "3": "TIM8 CH2N"}, "B01": {"1": "TIM1 CH3N", "2": "TIM3 CH4", "3": "TIM8 CH3N"}, "B02": {}, "B03": {"1": "TIM2 CH2"}, "B04": {"2": "TIM3 CH1"}, "B05": {"2": "TIM3 CH2"}, "B06": {"2": "TIM4 CH1"}, "B07": {"2": "TIM4 CH2"}, "B08": {"2": "TIM4 CH3", "3": "TIM10 CH1"}, "B09": {"2": "TIM4 CH4", "3": "TIM11 CH1"}, "B10": {"1": "TIM2 CH3"}, "B11": {"1": "TIM2 CH4"}, "B12": {}, "B13": {"1": "TIM1 CH1N"}, "B14": {"1": "TIM1 CH2N", "3": "TIM8 CH2N", "9": "TIM12 CH1"}, "B15": {"1": "TIM1 CH3N", "3": "TIM8 CH3N", "9": "TIM12 CH2"}, "C00": {}, "C01": {}, "C02": {}, "C03": {}, "C04": {}, "C05": {}, "C06": {"2": "TIM3 CH1", "3": "TIM8 CH1"}, "C07": {"2": "TIM3 CH2", "3": "TIM8 CH2"}, "C08": {"2": "TIM3 CH3", "3": "TIM8 CH3"}, "C09": {"2": "TIM3 CH4", "3": "TIM8 CH4"}, "C10": {}, "C11": {}, "C12": {}, "C13": {}, "C14": {}, "C15": {}, "D00": {}, "D01": {}, "D02": {}, "D03": {}, "D04": {}, "D05": {}, "D06": {}, "D07": {}, "D08": {}, "D09": {}, "D10": {}, "D11": {}, "D12": {"2": "TIM4 CH1"}, "D13": {"2": "TIM4 CH2"}, "D14": {"2": "TIM4 CH3"}, "D15": {"2": "TIM4 CH4"}, "E00": {}, "E01": {}, "E02": {}, "E03": {}, "E04": {}, "E05": {"3": "TIM9 CH1"}, "E06": {"3": "TIM9 CH2"}, "E07": {}, "E08": {"1": "TIM1 CH1N"}, "E09": {"1": "TIM1 CH1"}, "E10": {"1": "TIM1 CH2N"}, "E11": {"1": "TIM1 CH2"}, "E12": {"1": "TIM1 CH3N"}, "E13": {"1": "TIM1 CH3"}, "E14": {"1": "TIM1 CH4"}, "E15": {}}, "dma": {"A00": {"1": ["DMA1 Stream 5 Channel 3"], "2": ["DMA1 Stream 2 Channel 6"]}, "A01": {"1": ["DMA1 Stream 6 Channel 3"], "2": ["DMA1 Stream 4 Channel 6"]}, "A02": {"1": ["DMA1 Stream 1 Channel 3"], "2": ["DMA1 Stream 0 Channel 6"]}, "A03": {"1": ["DMA1 Stream 7 Channel 3", "DMA1 Stream 6 Channel 3"], "2": ["DMA1 Stream 1 Channel 6", "DMA1 Stream 3 Channel 6"]}, "A04": {}, "A05": {"1": ["DMA1 Stream 5 Channel 3"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "A06": {"2": ["DMA1 Stream 4 Channel 5"]}, "A07": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"], "2": ["DMA1 Stream 5 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "A08": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "A09": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "A10": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "A11": {"1": ["DMA2 Stream 4 Channel 6"]}, "A12": {}, "A13": {}, "A14": {}, "A15": {"1": ["DMA1 Stream 5 Channel 3"]}, "B00": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"], "2": ["DMA1 Stream 7 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "B01": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"], "2": ["DMA1 Stream 2 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "B02": {}, "B03": {"1": ["DMA1 Stream 6 Channel 3"]}, "B04": {"2": ["DMA1 Stream 4 Channel 5"]}, "B05": {"2": ["DMA1 Stream 5 Channel 5"]}, "B06": {"2": ["DMA1 Stream 0 Channel 2"]}, "B07": {"2": ["DMA1 Stream 3 Channel 2"]}, "B08": {"2": ["DMA1 Stream 7 Channel 2"]}, "B09": {}, "B10": {"1": ["DMA1 Stream 1 Channel 3"]}, "B11": {"1": ["DMA1 Stream 7 Channel 3", "DMA1 Stream 6 Channel 3"]}, "B12": {}, "B13": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "B14": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "B15": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "C00": {}, "C01": {}, "C02": {}, "C03": {}, "C04": {}, "C05": {}, "C06": {"2": ["DMA1 Stream 4 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 2 Channel 7"]}, "C07": {"2": ["DMA1 Stream 5 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 3 Channel 7"]}, "C08": {"2": ["DMA1 Stream 7 Channel 5"], "3": ["DMA2 Stream 2 Channel 0", "DMA2 Stream 4 Channel 7"]}, "C09": {"2": ["DMA1 Stream 2 Channel 5"], "3": ["DMA2 Stream 7 Channel 7"]}, "C10": {}, "C11": {}, "C12": {}, "C13": {}, "C14": {}, "C15": {}, "D00": {}, "D01": {}, "D02": {}, "D03": {}, "D04": {}, "D05": {}, "D06": {}, "D07": {}, "D08": {}, "D09": {}, "D10": {}, "D11": {}, "D12": {"2": ["DMA1 Stream 0 Channel 2"]}, "D13": {"2": ["DMA1 Stream 3 Channel 2"]}, "D14": {"2": ["DMA1 Stream 7 Channel 2"]}, "D15": {}, "E00": {}, "E01": {}, "E02": {}, "E03": {}, "E04": {}, "E05": {}, "E06": {}, "E07": {}, "E08": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "E09": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 1 Channel 6", "DMA2 Stream 3 Channel 6"]}, "E10": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "E11": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 2 Channel 6"]}, "E12": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "E13": {"1": ["DMA2 Stream 6 Channel 0", "DMA2 Stream 6 Channel 6"]}, "E14": {"1": ["DMA2 Stream 4 Channel 6"]}, "E15": {}}}}, "pins": ["A00", "A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10", "A11", "A12", "A13", "A14", "A15", "B00", "B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09", "B10", "B11", "B12", "B13", "B14", "B15", "C00", "C01", "C02", "C03", "C04", "C05", "C06", "C07", "C08", "C09", "C10", "C11", "C12", "C13", "C14", "C15", "D00", "D01", "D02", "D03", "D04", "D05", "D06", "D07", "D08", "D09", "D10", "D11", "D12", "D13", "D14", "D15", "E00", "E01", "E02", "E03", "E04", "E05", "E06", "E07", "E08", "E09", "E10", "E11", "E12", "E13", "E14", "E15"], "presets": [{"name": "AIRBOTF4 MOTORTAIL 리맵 (xlsx 결과물)", "mcu": "STM32F405", "text": "# remove resources\nresource MOTOR 4 NONE\nresource MOTOR 3 NONE\nresource MOTOR 1 NONE\nresource MOTOR 2 NONE\nresource SERIAL_TX 3 NONE\n#\n#\nresource LED_STRIP 1 NONE\n#\n#\n#\n# resources\nresource MOTOR 1     A02\nresource MOTOR 2     A03\nresource SERVO 1     B00\nresource SERVO 2     B01\nresource SERVO 3     B10\nresource SERVO 4     NONE\n# No Freq pin configured\n# No feature FREQ_SENSOR\nset tail_rotor_mode = MOTORIZED\n# timers\ntimer  A02   AF2              # M1 - pin A02: TIM5 CH3 (AF2)\ntimer  A03   AF2              # M2/S4 - pin A03: TIM5 CH4 (AF2)\ntimer  B00   AF2              # S1 - pin B00: TIM3 CH3 (AF2)\ntimer  B01   AF2              # S2 - pin B01: TIM3 CH4 (AF2)\ntimer  B10   AF1              # S3 - pin B10: TIM2 CH3 (AF1)\n# No freq timer\n# dma\ndma pin A02 0                 # M1 - 0: DMA1 Stream 0 Channel 6\ndma pin A03 0                 # M2/S4 - 0: DMA1 Stream 1 Channel 6\ndma pin B00 0                 # S1 - 0: DMA1 Stream 7 Channel 5\ndma pin B01 0                 # S2 - 0: DMA1 Stream 2 Channel 5\ndma pin B10 0                 # S3 - 0: DMA1 Stream 1 Channel 3\n# No dma on selected pin and timer"}, {"name": "FOXEERF722V2 (Betaflight)", "mcu": "STM32F722", "text": "board_name FOXEERF722V2\nmanufacturer_id FOXE\n# resources\nresource BEEPER 1 A04\nresource MOTOR 1 A09\nresource MOTOR 2 A08\nresource MOTOR 3 C09\nresource MOTOR 4 C08\nresource MOTOR 5 C06\nresource MOTOR 6 C07\nresource PPM 1 B07\nresource LED_STRIP 1 A15\nresource SERIAL_TX 1 B06\nresource SERIAL_TX 2 A02\nresource SERIAL_TX 3 B10\nresource SERIAL_TX 4 A00\nresource SERIAL_TX 5 C12\nresource SERIAL_RX 1 B07\nresource SERIAL_RX 2 A03\nresource SERIAL_RX 3 B11\nresource SERIAL_RX 4 A01\nresource SERIAL_RX 5 D02\nresource I2C_SCL 1 B08\nresource I2C_SDA 1 B09\nresource LED 1 C15\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_SCK 3 C10\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MISO 3 C11\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource SPI_MOSI 3 B05\nresource CAMERA_CONTROL 1 B03\nresource ADC_BATT 1 C00\nresource ADC_RSSI 1 A00\nresource ADC_CURR 1 C02\nresource FLASH_CS 1 B12\nresource OSD_CS 1 C03\nresource GYRO_EXTI 1 C04\nresource GYRO_CS 1 B02\n# timer\ntimer B07 AF2\n# pin B07: TIM4 CH2 (AF2)\ntimer A09 AF1\n# pin A09: TIM1 CH2 (AF1)\ntimer A08 AF1\n# pin A08: TIM1 CH1 (AF1)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer C08 AF3\n# pin C08: TIM8 CH3 (AF3)\ntimer C06 AF3\n# pin C06: TIM8 CH1 (AF3)\ntimer C07 AF3\n# pin C07: TIM8 CH2 (AF3)\ntimer A15 AF1\n# pin A15: TIM2 CH1 (AF1)\ntimer B03 AF1\n# pin B03: TIM2 CH2 (AF1)\n# dma\ndma ADC 3 0\n# ADC 3: DMA2 Stream 0 Channel 2\ndma pin B07 0\n# pin B07: DMA1 Stream 3 Channel 2\ndma pin A09 0\n# pin A09: DMA2 Stream 6 Channel 0\ndma pin A08 0\n# pin A08: DMA2 Stream 6 Channel 0\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin C08 0\n# pin C08: DMA2 Stream 2 Channel 0\ndma pin C06 0\n# pin C06: DMA2 Stream 2 Channel 0\ndma pin C07 0\n# pin C07: DMA2 Stream 2 Channel 0\ndma pin A15 0\n# pin A15: DMA1 Stream 5 Channel 3\ndma pin B03 0\n# pin B03: DMA1 Stream 6 Channel 3\n# feature\nfeature OSD\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 1\nset baro_bustype = I2C\nset baro_i2c_device = 1\nset adc_device = 3\nset blackbox_device = SPIFLASH\nset dshot_burst = ON\nset current_meter = ADC\nset battery_meter = ADC\nset beeper_inversion = ON\nset beeper_od = OFF\nset max7456_spi_bus = 3\nset flash_spi_bus = 2\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW270"}, {"name": "MATEKF722 (Betaflight)", "mcu": "STM32F722", "text": "board_name MATEKF722\nmanufacturer_id MTKS\n# resources\nresource BEEPER 1 C13\nresource MOTOR 1 C06\nresource MOTOR 2 C07\nresource MOTOR 3 C08\nresource MOTOR 4 C09\nresource MOTOR 5 B01\nresource MOTOR 6 A08\nresource MOTOR 7 B08\nresource MOTOR 8 A02\nresource PPM 1 A03\nresource PWM 1 A00\nresource PWM 2 A01\nresource LED_STRIP 1 A15\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 2 A02\nresource SERIAL_TX 3 C10\nresource SERIAL_TX 4 A00\nresource SERIAL_TX 5 C12\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 2 A03\nresource SERIAL_RX 3 C11\nresource SERIAL_RX 4 A01\nresource SERIAL_RX 5 D02\nresource I2C_SCL 1 B06\nresource I2C_SDA 1 B07\nresource LED 1 B09\nresource LED 2 A14\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_SCK 3 B03\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MISO 3 B04\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource SPI_MOSI 3 B05\nresource ADC_BATT 1 C00\nresource ADC_RSSI 1 B00\nresource ADC_CURR 1 C04\nresource SDCARD_CS 1 C01\nresource OSD_CS 1 B10\nresource GYRO_EXTI 1 C03\nresource GYRO_CS 1 C02\nresource USB_DETECT 1 B12\n# timer\ntimer A03 AF3\n# pin A03: TIM9 CH2 (AF3)\ntimer C06 AF3\n# pin C06: TIM8 CH1 (AF3)\ntimer C07 AF3\n# pin C07: TIM8 CH2 (AF3)\ntimer C08 AF3\n# pin C08: TIM8 CH3 (AF3)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer A08 AF1\n# pin A08: TIM1 CH1 (AF1)\ntimer B08 AF2\n# pin B08: TIM4 CH3 (AF2)\ntimer A02 AF2\n# pin A02: TIM5 CH3 (AF2)\ntimer A00 AF2\n# pin A00: TIM5 CH1 (AF2)\ntimer A01 AF2\n# pin A01: TIM5 CH2 (AF2)\ntimer A15 AF1\n# pin A15: TIM2 CH1 (AF1)\n# dma\ndma SPI_TX 3 1\n# SPI_TX 3: DMA1 Stream 7 Channel 0\ndma ADC 1 0\n# ADC 1: DMA2 Stream 0 Channel 0\ndma pin C06 1\n# pin C06: DMA2 Stream 2 Channel 7\ndma pin C07 1\n# pin C07: DMA2 Stream 3 Channel 7\ndma pin C08 1\n# pin C08: DMA2 Stream 4 Channel 7\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin A08 0\n# pin A08: DMA2 Stream 6 Channel 0\ndma pin B08 0\n# pin B08: DMA1 Stream 7 Channel 2\ndma pin A02 0\n# pin A02: DMA1 Stream 0 Channel 6\ndma pin A00 0\n# pin A00: DMA1 Stream 2 Channel 6\ndma pin A01 0\n# pin A01: DMA1 Stream 4 Channel 6\ndma pin A15 0\n# pin A15: DMA1 Stream 5 Channel 3\n# feature\nfeature -RX_PARALLEL_PWM\nfeature RX_SERIAL\nfeature TELEMETRY\nfeature OSD\n# serial\nserial 1 64 115200 57600 0 115200\n# master\nset serialrx_provider = SBUS\nset motor_pwm_protocol = DSHOT600\nset mag_bustype = I2C\nset mag_i2c_device = 1\nset mag_hardware = NONE\nset baro_bustype = I2C\nset baro_i2c_device = 1\nset blackbox_device = SDCARD\nset dshot_burst = ON\nset current_meter = ADC\nset battery_meter = ADC\nset ibata_scale = 179\nset beeper_inversion = ON\nset beeper_od = OFF\nset sdcard_mode = SPI\nset sdcard_spi_bus = 3\nset max7456_spi_bus = 2\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW180\nset gyro_2_spibus = 1"}, {"name": "KAKUTEF7V2 (Betaflight)", "mcu": "STM32F745", "text": "board_name KAKUTEF7V2\nmanufacturer_id HBRO\n# resources\nresource BEEPER 1 D15\nresource MOTOR 1 B00\nresource MOTOR 2 B01\nresource MOTOR 3 E09\nresource MOTOR 4 E11\nresource MOTOR 5 C09\nresource MOTOR 6 A03\nresource PPM 1 E13\nresource LED_STRIP 1 D12\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 2 D05\nresource SERIAL_TX 3 B10\nresource SERIAL_TX 4 A00\nresource SERIAL_TX 6 C06\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 2 D06\nresource SERIAL_RX 3 B11\nresource SERIAL_RX 4 A01\nresource SERIAL_RX 6 C07\nresource SERIAL_RX 7 E07\nresource I2C_SCL 1 B06\nresource I2C_SDA 1 B07\nresource LED 1 A02\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_SCK 4 E02\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MISO 4 E05\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource SPI_MOSI 4 E06\nresource CAMERA_CONTROL 1 E13\nresource ADC_BATT 1 C03\nresource ADC_RSSI 1 C05\nresource ADC_CURR 1 C02\nresource SDCARD_CS 1 A04\nresource SDCARD_DETECT 1 D08\nresource OSD_CS 1 B12\nresource GYRO_EXTI 1 E01\nresource GYRO_CS 1 E04\nresource USB_DETECT 1 A08\n# timer\ntimer E13 AF1\n# pin E13: TIM1 CH3 (AF1)\ntimer B00 AF2\n# pin B00: TIM3 CH3 (AF2)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer E09 AF1\n# pin E09: TIM1 CH1 (AF1)\ntimer E11 AF1\n# pin E11: TIM1 CH2 (AF1)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer A03 AF2\n# pin A03: TIM5 CH4 (AF2)\ntimer D12 AF2\n# pin D12: TIM4 CH1 (AF2)\n# dma\ndma SPI_TX 1 1\n# SPI_TX 1: DMA2 Stream 5 Channel 3\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin E13 1\n# pin E13: DMA2 Stream 6 Channel 6\ndma pin B00 0\n# pin B00: DMA1 Stream 7 Channel 5\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin E09 2\n# pin E09: DMA2 Stream 3 Channel 6\ndma pin E11 1\n# pin E11: DMA2 Stream 2 Channel 6\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin A03 0\n# pin A03: DMA1 Stream 1 Channel 6\ndma pin D12 0\n# pin D12: DMA1 Stream 0 Channel 2\n# feature\nfeature OSD\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 1\nset baro_bustype = I2C\nset baro_i2c_device = 1\nset blackbox_device = SDCARD\nset current_meter = ADC\nset battery_meter = ADC\nset beeper_inversion = ON\nset beeper_od = OFF\nset sdcard_detect_inverted = ON\nset sdcard_mode = SPI\nset sdcard_spi_bus = 1\nset max7456_spi_bus = 2\nset dashboard_i2c_bus = 1\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 4\nset gyro_1_sensor_align = CW270\nset gyro_1_align_yaw = 2700"}, {"name": "OMNIBUSF7 (Betaflight)", "mcu": "STM32F745", "text": "board_name OMNIBUSF7\nmanufacturer_id AIRB\n# resources\nresource BEEPER 1 D15\nresource MOTOR 1 B00\nresource MOTOR 2 B01\nresource MOTOR 3 E09\nresource MOTOR 4 E11\nresource PPM 1 A03\nresource SONAR_TRIGGER 1 B10\nresource SONAR_ECHO 1 B11\nresource LED_STRIP 1 D12\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 3 B10\nresource SERIAL_TX 6 C06\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 2 A03\nresource SERIAL_RX 3 B11\nresource SERIAL_RX 6 C07\nresource LED 1 E00\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_SCK 3 C10\nresource SPI_SCK 4 E02\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MISO 3 C11\nresource SPI_MISO 4 E05\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource SPI_MOSI 3 C12\nresource SPI_MOSI 4 E06\nresource ADC_BATT 1 C03\nresource ADC_RSSI 1 C05\nresource ADC_CURR 1 C02\nresource BARO_CS 1 A01\nresource SDCARD_CS 1 E04\nresource SDCARD_DETECT 1 E03\nresource OSD_CS 1 B12\nresource GYRO_EXTI 1 E08\nresource GYRO_EXTI 2 D00\nresource GYRO_CS 1 A15\nresource GYRO_CS 2 A04\nresource USB_DETECT 1 C04\n# timer\ntimer E13 AF1\n# pin E13: TIM1 CH3 (AF1)\ntimer B00 AF2\n# pin B00: TIM3 CH3 (AF2)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer E09 AF1\n# pin E09: TIM1 CH1 (AF1)\ntimer E11 AF1\n# pin E11: TIM1 CH2 (AF1)\ntimer D12 AF2\n# pin D12: TIM4 CH1 (AF2)\ntimer B10 AF1\n# pin B10: TIM2 CH3 (AF1)\ntimer B11 AF1\n# pin B11: TIM2 CH4 (AF1)\ntimer C06 AF3\n# pin C06: TIM8 CH1 (AF3)\ntimer C07 AF3\n# pin C07: TIM8 CH2 (AF3)\ntimer A03 AF1\n# pin A03: TIM2 CH4 (AF1)\ntimer A02 AF3\n# pin A02: TIM9 CH1 (AF3)\n# dma\ndma SPI_TX 4 0\n# SPI_TX 4: DMA2 Stream 1 Channel 4\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin E13 1\n# pin E13: DMA2 Stream 6 Channel 6\ndma pin B00 0\n# pin B00: DMA1 Stream 7 Channel 5\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin E09 2\n# pin E09: DMA2 Stream 3 Channel 6\ndma pin E11 1\n# pin E11: DMA2 Stream 2 Channel 6\ndma pin D12 0\n# pin D12: DMA1 Stream 0 Channel 2\ndma pin B10 0\n# pin B10: DMA1 Stream 1 Channel 3\ndma pin B11 0\n# pin B11: DMA1 Stream 7 Channel 3\ndma pin C06 0\n# pin C06: DMA2 Stream 2 Channel 0\ndma pin C07 1\n# pin C07: DMA2 Stream 3 Channel 7\ndma pin A03 0\n# pin A03: DMA1 Stream 7 Channel 3\n# feature\nfeature OSD\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 2\nset baro_spi_device = 1\nset blackbox_device = SDCARD\nset current_meter = ADC\nset battery_meter = ADC\nset beeper_inversion = ON\nset beeper_od = OFF\nset sdcard_detect_inverted = ON\nset sdcard_mode = SPI\nset sdcard_spi_bus = 4\nset max7456_spi_bus = 2\nset dashboard_i2c_bus = 2\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 3\nset gyro_2_spibus = 1"}, {"name": "MATEKF411 (Betaflight)", "mcu": "STM32F411", "text": "board_name MATEKF411\nmanufacturer_id MTKS\n# resources\nresource BEEPER 1 B02\nresource MOTOR 1 B04\nresource MOTOR 2 B05\nresource MOTOR 3 B06\nresource MOTOR 4 B07\nresource MOTOR 5 B03\nresource MOTOR 6 B10\nresource PPM 1 A03\nresource LED_STRIP 1 A08\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 2 A02\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 2 A03\nresource I2C_SCL 1 B08\nresource I2C_SDA 1 B09\nresource LED 1 C13\nresource LED 2 C14\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource ADC_BATT 1 B00\nresource ADC_CURR 1 B01\nresource OSD_CS 1 B12\nresource GYRO_EXTI 1 A01\nresource GYRO_EXTI 2 NONE\nresource GYRO_CS 1 A04\nresource USB_DETECT 1 C15\n# timer list\ntimer A03 AF3\n# pin A03: TIM9 CH2 (AF3)\ntimer B04 AF2\n# pin B04: TIM3 CH1 (AF2)\ntimer B05 AF2\n# pin B05: TIM3 CH2 (AF2)\ntimer B06 AF2\n# pin B06: TIM4 CH1 (AF2)\ntimer B07 AF2\n# pin B07: TIM4 CH2 (AF2)\ntimer B03 AF1\n# pin B03: TIM2 CH2 (AF1)\ntimer B10 AF1\n# pin B10: TIM2 CH3 (AF1)\ntimer A00 AF2\n# pin A00: TIM5 CH1 (AF2)\ntimer A02 AF2\n# pin A02: TIM5 CH3 (AF2)\ntimer A08 AF1\n# pin A08: TIM1 CH1 (AF1)\n# dma\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin B04 0\n# pin B04: DMA1 Stream 4 Channel 5\ndma pin B05 0\n# pin B05: DMA1 Stream 5 Channel 5\ndma pin B06 0\n# pin B06: DMA1 Stream 0 Channel 2\ndma pin B07 0\n# pin B07: DMA1 Stream 3 Channel 2\ndma pin B03 0\n# pin B03: DMA1 Stream 6 Channel 3\ndma pin B10 0\n# pin B10: DMA1 Stream 1 Channel 3\ndma pin A00 0\n# pin A00: DMA1 Stream 2 Channel 6\ndma pin A02 0\n# pin A02: DMA1 Stream 0 Channel 6\ndma pin A08 0\n# pin A08: DMA2 Stream 6 Channel 0\n# feature\nfeature -RX_PARALLEL_PWM\nfeature RX_SERIAL\nfeature SOFTSERIAL\nfeature TELEMETRY\nfeature OSD\nfeature AIRMODE\nfeature ANTI_GRAVITY\nfeature DYNAMIC_FILTER\n# serial\nserial 0 64 115200 57600 0 115200\n# master\nset serialrx_provider = SBUS\nset dshot_burst = AUTO\nset dshot_bitbang = OFF\nset motor_pwm_protocol = DSHOT600\nset mag_bustype = I2C\nset mag_i2c_device = 1\nset mag_hardware = NONE\nset baro_bustype = I2C\nset baro_i2c_device = 1\nset baro_hardware = NONE\nset current_meter = ADC\nset battery_meter = ADC\nset vbat_detect_cell_voltage = 300\nset beeper_inversion = ON\nset beeper_od = OFF\nset system_hse_mhz = 8\nset max7456_spi_bus = 2\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_i2cBus = 0\nset gyro_1_i2c_address = 0\nset gyro_1_sensor_align = CW180"}, {"name": "MAMBAF405US_I2C (Betaflight)", "mcu": "STM32F405", "text": "board_name MAMBAF405US_I2C\nmanufacturer_id DIAT\n# I/O\nresource LED 1 C15\nresource LED 2 C14\nresource BEEPER 1 C13\nset beeper_inversion = ON\nset beeper_od = OFF\nset osd_displayport_device = MAX7456\n# ACC/GYRO\nresource GYRO_EXTI 1 C04\nresource GYRO_CS 1 A04\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW180\nset gyro_1_align_yaw = 1800\n# SPI\nresource SPI_SCK 1 A05\nresource SPI_MISO 1 A06\nresource SPI_MOSI 1 A07\nresource SPI_SCK 2 B13\nresource SPI_MISO 2 B14\nresource SPI_MOSI 2 B15\nresource SPI_SCK 3 C10\nresource SPI_MISO 3 C11\nresource SPI_MOSI 3 B05\n# FLASH\nresource FLASH_CS 1 A15\nset flash_spi_bus = 3\n# OSD\nresource OSD_CS 1 B12\nset max7456_spi_bus = 2\n# ADC\nresource ADC_BATT 1 C01\nresource ADC_RSSI 1 C02\nresource ADC_CURR 1 C03\nset adc_device = 3\n# SERIAL PORTS\nresource SERIAL_TX 1 B06\nresource SERIAL_RX 1 B07\nresource SERIAL_TX 2 A02\nresource SERIAL_RX 2 A03\nresource SERIAL_TX 3 B10\nresource SERIAL_RX 3 B11\nresource SERIAL_TX 4 A00\nresource SERIAL_RX 4 A01\nresource SERIAL_TX 5 C12\nresource SERIAL_RX 5 D02\nresource SERIAL_TX 6 C06\nresource SERIAL_RX 6 C07\n#I2C\nresource I2C_SCL 1 B08\nresource I2C_SDA 1 B09\n# TIMERS\ntimer B09 AF3\n# pin B09: TIM11 CH1 (AF3)\ntimer A09 AF1\n# pin A09: TIM1 CH2 (AF1)\ntimer A08 AF1\n#pin A08: TIM1 CH1 (AF1)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer C08 AF3\n# pin C08: TIM8 CH3 (AF3)\ntimer B08 AF2\n# pin B08: TIM4 CH3 (AF2)\ntimer B03 AF1\n# pin B03: TIM2 CH2 (AF1)\nresource MOTOR 1 A09\nresource MOTOR 2 A08\nresource MOTOR 3 C09\nresource MOTOR 4 C08\nresource LED_STRIP 1 B03\n# DMA\ndma ADC 3 0\n# ADC 3: DMA2 Stream 0 Channel 2\ndma pin A09 0\n# pin A09: DMA2 Stream 6 Channel 0\ndma pin A08 0\n# pin A08: DMA2 Stream 6 Channel 0\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin C08 0\n# pin C08: DMA2 Stream 2 Channel 0\ndma pin B08 0\n# pin B08: DMA1 Stream 7 Channel 2\ndma pin B03 0\n# pin B03: DMA1 Stream 6 Channel 3\n# FEATURE\nfeature -RX_PARALLEL_PWM\nfeature RX_SERIAL\nfeature TELEMETRY\nfeature OSD\n# SERIAL\nserial 0 64 115200 57600 0 115200\nserial 3 1 115200 57600 0 115200\n# EXTRAS\nresource INVERTER 1 C00\nresource PINIO 1 B00\n# master\nset baro_bustype = I2C\nset baro_i2c_device = 1\nset mag_bustype = I2C\nset mag_i2c_device = 1\nset serialrx_provider = SBUS\nset blackbox_device = SPIFLASH\nset dshot_burst = ON\nset motor_pwm_protocol = DSHOT600\nset pinio_box = 0,255,255,255\nset pinio_config = 129,1,1,1\nset current_meter = ADC\nset battery_meter = ADC"}, {"name": "BETAFLIGHTF4 (Betaflight)", "mcu": "STM32F405", "text": "board_name BETAFLIGHTF4\nmanufacturer_id FPVM\n# resources\nresource BEEPER 1 B04\nresource MOTOR 1 B00\nresource MOTOR 2 B01\nresource MOTOR 3 C09\nresource MOTOR 4 C08\nresource MOTOR 5 B06\nresource PPM 1 B08\nresource PWM 1 B08\nresource LED_STRIP 1 B06\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 2 A02\nresource SERIAL_TX 3 B10\nresource SERIAL_TX 6 C06\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 2 A03\nresource SERIAL_RX 3 B11\nresource SERIAL_RX 6 C07\nresource INVERTER 2 C13\nresource LED 1 B05\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_SCK 3 C10\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MISO 3 C11\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource SPI_MOSI 3 C12\nresource ESCSERIAL 1 B08\nresource ADC_BATT 1 C02\nresource ADC_CURR 1 C01\nresource FLASH_CS 1 A15\nresource OSD_CS 1 B12\nresource GYRO_EXTI 1 C04\nresource GYRO_CS 1 A04\nresource USB_DETECT 1 C05\n# this enables non-inverted serial receivers on the SUMD/DSM2 pin\nresource pulldown 1 B08\n# timer\ntimer B08 AF3\n# pin B08: TIM10 CH1 (AF3)\ntimer B00 AF2\n# pin B00: TIM3 CH3 (AF2)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer C08 AF3\n# pin C08: TIM8 CH3 (AF3)\ntimer B06 AF2\n# pin B06: TIM4 CH1 (AF2)\ntimer A09 AF1\n# pin A09: TIM1 CH2 (AF1)\ntimer A10 AF1\n# pin A10: TIM1 CH3 (AF1)\ntimer A02 AF2\n# pin A02: TIM5 CH3 (AF2)\ntimer A03 AF3\n# pin A03: TIM9 CH2 (AF3)\ntimer B10 AF1\n# pin B10: TIM2 CH3 (AF1)\ntimer B11 AF1\n# pin B11: TIM2 CH4 (AF1)\n# dma\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin B00 0\n# pin B00: DMA1 Stream 7 Channel 5\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin C08 0\n# pin C08: DMA2 Stream 2 Channel 0\ndma pin B06 0\n# pin B06: DMA1 Stream 0 Channel 2\ndma pin A09 0\n# pin A09: DMA2 Stream 6 Channel 0\ndma pin A10 0\n# pin A10: DMA2 Stream 6 Channel 0\ndma pin A02 0\n# pin A02: DMA1 Stream 0 Channel 6\ndma pin B10 0\n# pin B10: DMA1 Stream 1 Channel 3\ndma pin B11 0\n# pin B11: DMA1 Stream 7 Channel 3\n# feature\nfeature OSD\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 2\nset baro_bustype = I2C\nset baro_i2c_device = 2\nset blackbox_device = SPIFLASH\nset beeper_inversion = ON\nset beeper_od = OFF\nset system_hse_mhz = 8\nset max7456_spi_bus = 2\nset dashboard_i2c_bus = 2\nset flash_spi_bus = 3\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW180\nset gyro_1_align_yaw = 1800"}, {"name": "CRAZYBEEF4FR (Betaflight)", "mcu": "STM32F411", "text": "board_name CRAZYBEEF4FR\nmanufacturer_id HAMO\n# resources\nresource BEEPER 1 C15\nresource MOTOR 1 B10\nresource MOTOR 2 B06\nresource MOTOR 3 B07\nresource MOTOR 4 B08\nresource PPM 1 A03\nresource PWM 1 A02\nresource PWM 2 A09\nresource PWM 3 A10\nresource LED_STRIP 1 A00\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 2 A02\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 2 A03\nresource LED 1 C13\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_SCK 3 B03\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MISO 3 B04\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource SPI_MOSI 3 B05\nresource ADC_BATT 1 B00\nresource ADC_CURR 1 B01\nresource OSD_CS 1 B12\nresource RX_SPI_CS 1 A15\nresource RX_SPI_EXTI 1 C14\nresource RX_SPI_BIND 1 B02\nresource RX_SPI_LED 1 B09\nresource GYRO_EXTI 1 A01\nresource GYRO_CS 1 A04\n# timer\ntimer A03 AF3\n# pin A03: TIM9 CH2 (AF3)\ntimer B10 AF1\n# pin B10: TIM2 CH3 (AF1)\ntimer B06 AF2\n# pin B06: TIM4 CH1 (AF2)\ntimer B07 AF2\n# pin B07: TIM4 CH2 (AF2)\ntimer B08 AF2\n# pin B08: TIM4 CH3 (AF2)\ntimer A00 AF2\n# pin A00: TIM5 CH1 (AF2)\ntimer A02 AF3\n# pin A02: TIM9 CH1 (AF3)\ntimer A09 AF1\n# pin A09: TIM1 CH2 (AF1)\ntimer A10 AF1\n# pin A10: TIM1 CH3 (AF1)\n# dma\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin B10 0\n# pin B10: DMA1 Stream 1 Channel 3\ndma pin B06 0\n# pin B06: DMA1 Stream 0 Channel 2\ndma pin B07 0\n# pin B07: DMA1 Stream 3 Channel 2\ndma pin B08 0\n# pin B08: DMA1 Stream 7 Channel 2\ndma pin A00 0\n# pin A00: DMA1 Stream 2 Channel 6\ndma pin A09 0\n# pin A09: DMA2 Stream 6 Channel 0\ndma pin A10 0\n# pin A10: DMA2 Stream 6 Channel 0\n# feature\nfeature OSD\nfeature RX_SPI\n# master\nset dshot_burst = AUTO\nset dshot_bitbang = OFF\nset rx_spi_protocol = FRSKY_X\nset rx_spi_bus = 3\nset motor_pwm_protocol = DSHOT600\nset current_meter = ADC\nset battery_meter = ADC\nset ibata_scale = 179\nset beeper_inversion = ON\nset beeper_od = OFF\nset system_hse_mhz = 8\nset max7456_spi_bus = 2\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW90"}, {"name": "FLYWOOF745 (Betaflight)", "mcu": "STM32F745", "text": "board_name FLYWOOF745\nmanufacturer_id FLWO\n# resources\nresource BEEPER 1 D15\nresource MOTOR 1 B00\nresource MOTOR 2 B01\nresource MOTOR 3 E09\nresource MOTOR 4 E11\nresource MOTOR 5 C09\nresource MOTOR 6 A03\nresource MOTOR 7 B04\nresource MOTOR 8 B05\nresource PPM 1 E13\nresource LED_STRIP 1 D12\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 2 D05\nresource SERIAL_TX 3 B10\nresource SERIAL_TX 4 A00\nresource SERIAL_TX 5 C12\nresource SERIAL_TX 6 C06\nresource SERIAL_TX 7 E08\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 2 D06\nresource SERIAL_RX 3 B11\nresource SERIAL_RX 4 A01\nresource SERIAL_RX 5 D02\nresource SERIAL_RX 6 C07\nresource SERIAL_RX 7 E07\nresource I2C_SCL 1 B06\nresource I2C_SDA 1 B07\nresource LED 1 A02\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_SCK 4 E02\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MISO 4 E05\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource SPI_MOSI 4 E06\nresource ADC_BATT 1 C03\nresource ADC_RSSI 1 C05\nresource ADC_CURR 1 C02\nresource PINIO 1 C00\nresource FLASH_CS 1 A04\nresource OSD_CS 1 B12\nresource GYRO_EXTI 1 E01\nresource GYRO_CS 1 E04\nresource USB_DETECT 1 A08\n# timer\ntimer E13 AF1\n# pin E13: TIM1 CH3 (AF1)\ntimer B00 AF2\n# pin B00: TIM3 CH3 (AF2)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer E09 AF1\n# pin E09: TIM1 CH1 (AF1)\ntimer E11 AF1\n# pin E11: TIM1 CH2 (AF1)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer A03 AF2\n# pin A03: TIM5 CH4 (AF2)\ntimer B03 AF1\n# pin B03: TIM2 CH2 (AF1)\ntimer B04 AF2\n# pin B04: TIM3 CH1 (AF2)\ntimer B05 AF2\n# pin B05: TIM3 CH2 (AF2)\ntimer D12 AF2\n# pin D12: TIM4 CH1 (AF2)\n# dma\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin E13 1\n# pin E13: DMA2 Stream 6 Channel 6\ndma pin B00 0\n# pin B00: DMA1 Stream 7 Channel 5\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin E09 2\n# pin E09: DMA2 Stream 3 Channel 6\ndma pin E11 1\n# pin E11: DMA2 Stream 2 Channel 6\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin A03 0\n# pin A03: DMA1 Stream 1 Channel 6\ndma pin B03 0\n# pin B03: DMA1 Stream 6 Channel 3\ndma pin B04 0\n# pin B04: DMA1 Stream 4 Channel 5\ndma pin B05 0\n# pin B05: DMA1 Stream 5 Channel 5\ndma pin D12 0\n# pin D12: DMA1 Stream 0 Channel 2\n# feature\nfeature RX_SERIAL\nfeature LED_STRIP\nfeature OSD\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 1\nset baro_bustype = I2C\nset baro_i2c_device = 1\nset baro_hardware = BMP280\nset blackbox_device = SPIFLASH\nset current_meter = ADC\nset ibata_scale = 175\nset battery_meter = ADC\nset beeper_inversion = ON\nset beeper_od = OFF\nset max7456_spi_bus = 2\nset dashboard_i2c_bus = 1\nset flash_spi_bus = 1\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 4\nset gyro_1_sensor_align = CW270\nset gyro_2_spibus = 4"}, {"name": "JHEF411 (Betaflight)", "mcu": "STM32F411", "text": "board_name JHEF411\nmanufacturer_id JHEF\n# resources\nresource BEEPER 1 C14\nresource MOTOR 1 A08\nresource MOTOR 2 A09\nresource MOTOR 3 A10\nresource MOTOR 4 B00\nresource MOTOR 5 B04\nresource PPM 1 A02\nresource PWM 1 B01\nresource PWM 2 A03\nresource LED_STRIP 1 A15\nresource SERIAL_TX 1 B06\nresource SERIAL_TX 2 A02\nresource SERIAL_RX 1 B07\nresource SERIAL_RX 2 A03\nresource I2C_SCL 1 B08\nresource I2C_SDA 1 B09\nresource LED 1 C13\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource CAMERA_CONTROL 1 B10\nresource ADC_BATT 1 A00\nresource ADC_RSSI 1 B01\nresource ADC_CURR 1 A01\nresource PINIO 1 B05\nresource FLASH_CS 1 B02\nresource OSD_CS 1 B12\nresource GYRO_EXTI 1 B03\nresource GYRO_CS 1 A04\nresource USB_DETECT 1 C15\n# timer\ntimer A02 AF3\n# pin A02: TIM9 CH1 (AF3)\ntimer A08 AF1\n# pin A08: TIM1 CH1 (AF1)\ntimer A09 AF1\n# pin A09: TIM1 CH2 (AF1)\ntimer A10 AF1\n# pin A10: TIM1 CH3 (AF1)\ntimer B00 AF2\n# pin B00: TIM3 CH3 (AF2)\ntimer B04 AF2\n# pin B04: TIM3 CH1 (AF2)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer A03 AF2\n# pin A03: TIM5 CH4 (AF2)\ntimer B10 AF1\n# pin B10: TIM2 CH3 (AF1)\ntimer A15 AF1\n# pin A15: TIM2 CH1 (AF1)\n# dma\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin A08 1\n# pin A08: DMA2 Stream 1 Channel 6\ndma pin A09 1\n# pin A09: DMA2 Stream 2 Channel 6\ndma pin A10 0\n# pin A10: DMA2 Stream 6 Channel 0\ndma pin B00 0\n# pin B00: DMA1 Stream 7 Channel 5\ndma pin B04 0\n# pin B04: DMA1 Stream 4 Channel 5\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin A03 1\n# pin A03: DMA1 Stream 3 Channel 6\ndma pin B10 0\n# pin B10: DMA1 Stream 1 Channel 3\ndma pin A15 0\n# pin A15: DMA1 Stream 5 Channel 3\n# feature\nfeature OSD\nfeature RX_SERIAL\n#serial\nserial 1 64 115200 57600 0 115200\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 1\nset baro_bustype = I2C\nset baro_i2c_device = 1\nset blackbox_device = SPIFLASH\nset dshot_burst = ON\nset motor_pwm_protocol = DSHOT300\nset current_meter = ADC\nset battery_meter = ADC\nset ibata_scale = 170\nset beeper_inversion = ON\nset beeper_od = OFF\nset system_hse_mhz = 8\nset max7456_spi_bus = 2\nset flash_spi_bus = 2\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW180\nset gyro_1_align_yaw = 1800\nset gyro_2_spibus = 1"}, {"name": "OMNIBUSF4SD (Betaflight)", "mcu": "STM32F405", "text": "board_name OMNIBUSF4SD\nmanufacturer_id AIRB\n# resources\nresource BEEPER 1 B04\nresource MOTOR 1 B00\nresource MOTOR 2 B01\nresource MOTOR 3 A03\nresource MOTOR 4 A02\nresource MOTOR 5 A01\nresource MOTOR 6 A08\nresource PPM 1 B08\nresource PWM 1 B08\nresource PWM 2 B09\nresource PWM 3 C06\nresource PWM 4 C07\nresource PWM 5 C08\nresource PWM 6 C09\nresource SONAR_TRIGGER 1 A01\nresource SONAR_ECHO 1 A08\nresource LED_STRIP 1 B06\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 3 B10\nresource SERIAL_TX 6 C06\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 3 B11\nresource SERIAL_RX 6 C07\nresource INVERTER 3 C09\nresource INVERTER 6 C08\nresource LED 1 B05\nresource SPI_SCK 1 A05\nresource SPI_SCK 2 B13\nresource SPI_SCK 3 C10\nresource SPI_MISO 1 A06\nresource SPI_MISO 2 B14\nresource SPI_MISO 3 C11\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 2 B15\nresource SPI_MOSI 3 C12\nresource ADC_BATT 1 C02\nresource ADC_RSSI 1 A00\nresource ADC_CURR 1 C01\nresource BARO_CS 1 B03\nresource SDCARD_CS 1 B12\nresource SDCARD_DETECT 1 B07\nresource FLASH_CS 1 B12\nresource OSD_CS 1 A15\nresource GYRO_EXTI 1 C04\nresource GYRO_CS 1 A04\nresource USB_DETECT 1 C05\n# timer\ntimer B08 AF3\n# pin B08: TIM10 CH1 (AF3)\ntimer B09 AF2\n# pin B09: TIM4 CH4 (AF2)\ntimer C06 AF3\n# pin C06: TIM8 CH1 (AF3)\ntimer C07 AF3\n# pin C07: TIM8 CH2 (AF3)\ntimer C08 AF3\n# pin C08: TIM8 CH3 (AF3)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer B00 AF2\n# pin B00: TIM3 CH3 (AF2)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer A03 AF1\n# pin A03: TIM2 CH4 (AF1)\ntimer A02 AF1\n# pin A02: TIM2 CH3 (AF1)\ntimer A01 AF2\n# pin A01: TIM5 CH2 (AF2)\ntimer B06 AF2\n# pin B06: TIM4 CH1 (AF2)\ntimer A08 AF1\n# pin A08: TIM1 CH1 (AF1)\ntimer A09 AF1\n# pin A09: TIM1 CH2 (AF1)\ntimer A10 AF1\n# pin A10: TIM1 CH3 (AF1)\n# dma\ndma SPI_TX 2 0\n# SPI_TX 2: DMA1 Stream 4 Channel 0\ndma ADC 2 1\n# ADC 2: DMA2 Stream 3 Channel 1\ndma pin C06 0\n# pin C06: DMA2 Stream 2 Channel 0\ndma pin C07 0\n# pin C07: DMA2 Stream 2 Channel 0\ndma pin C08 0\n# pin C08: DMA2 Stream 2 Channel 0\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin B00 0\n# pin B00: DMA1 Stream 7 Channel 5\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin A03 1\n# pin A03: DMA1 Stream 6 Channel 3\ndma pin A02 0\n# pin A02: DMA1 Stream 1 Channel 3\ndma pin A01 0\n# pin A01: DMA1 Stream 4 Channel 6\ndma pin B06 0\n# pin B06: DMA1 Stream 0 Channel 2\ndma pin A08 0\n# pin A08: DMA2 Stream 6 Channel 0\ndma pin A09 0\n# pin A09: DMA2 Stream 6 Channel 0\ndma pin A10 0\n# pin A10: DMA2 Stream 6 Channel 0\n# feature\nfeature -RX_PARALLEL_PWM\nfeature RX_SERIAL\nfeature OSD\n# serial\nserial 5 64 115200 57600 0 115200\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 2\nset baro_spi_device = 3\nset adc_device = 2\nset blackbox_device = SDCARD\nset min_throttle = 1070\nset dshot_burst = ON\nset use_unsynced_pwm = OFF\nset motor_pwm_protocol = ONESHOT125\nset motor_pwm_rate = 480\nset current_meter = ADC\nset battery_meter = ADC\nset beeper_inversion = ON\nset beeper_od = OFF\nset sdcard_detect_inverted = ON\nset sdcard_mode = SPI\nset sdcard_spi_bus = 2\nset system_hse_mhz = 8\nset max7456_spi_bus = 3\nset dashboard_i2c_bus = 2\nset flash_spi_bus = 2\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW270\nset gyro_2_spibus = 1"}, {"name": "REVO (Betaflight)", "mcu": "STM32F405", "text": "board_name REVO\nmanufacturer_id OPEN\n# resources\nresource MOTOR 1 B00\nresource MOTOR 2 B01\nresource MOTOR 3 A03\nresource MOTOR 4 A02\nresource MOTOR 5 A01\nresource MOTOR 6 A00\nresource PPM 1 B14\nresource PWM 1 B14\nresource PWM 2 B15\nresource PWM 3 C06\nresource PWM 4 C07\nresource PWM 5 C08\nresource PWM 6 C09\nresource LED_STRIP 1 A01\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 3 B10\nresource SERIAL_TX 4 A00\nresource SERIAL_TX 6 C06\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 3 B11\nresource SERIAL_RX 4 A01\nresource SERIAL_RX 6 C07\nresource INVERTER 1 C00\nresource I2C_SCL 1 B08\nresource I2C_SDA 1 B09\nresource LED 1 B05\nresource LED 2 B04\nresource SPI_SCK 1 A05\nresource SPI_SCK 3 C10\nresource SPI_MISO 1 A06\nresource SPI_MISO 3 C11\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 3 C12\nresource ESCSERIAL 1 B14\nresource ADC_BATT 1 C02\nresource ADC_CURR 1 C01\nresource PINIO 1 C08\nresource FLASH_CS 1 B03\nresource GYRO_EXTI 1 C04\nresource GYRO_CS 1 A04\nresource USB_DETECT 1 C05\n# timer\ntimer B14 AF9\n# pin B14: TIM12 CH1 (AF9)\ntimer B15 AF9\n# pin B15: TIM12 CH2 (AF9)\ntimer C06 AF3\n# pin C06: TIM8 CH1 (AF3)\ntimer C07 AF3\n# pin C07: TIM8 CH2 (AF3)\ntimer C08 AF3\n# pin C08: TIM8 CH3 (AF3)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer B00 AF2\n# pin B00: TIM3 CH3 (AF2)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer A03 AF1\n# pin A03: TIM2 CH4 (AF1)\ntimer A02 AF1\n# pin A02: TIM2 CH3 (AF1)\ntimer A01 AF2\n# pin A01: TIM5 CH2 (AF2)\ntimer A00 AF2\n# pin A00: TIM5 CH1 (AF2)\n# dma\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin C06 0\n# pin C06: DMA2 Stream 2 Channel 0\ndma pin C07 0\n# pin C07: DMA2 Stream 2 Channel 0\ndma pin C08 0\n# pin C08: DMA2 Stream 2 Channel 0\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin B00 0\n# pin B00: DMA1 Stream 7 Channel 5\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin A03 1\n# pin A03: DMA1 Stream 6 Channel 3\ndma pin A02 0\n# pin A02: DMA1 Stream 1 Channel 3\ndma pin A01 0\n# pin A01: DMA1 Stream 4 Channel 6\ndma pin A00 0\n# pin A00: DMA1 Stream 2 Channel 6\n# feature\nfeature -RX_PARALLEL_PWM\nfeature RX_SERIAL\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 1\nset baro_bustype = I2C\nset baro_i2c_device = 1\nset system_hse_mhz = 8\nset dashboard_i2c_bus = 1\nset flash_spi_bus = 3\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW270\nset gyro_1_align_yaw = 2700"}, {"name": "AIRBOTF4 (Betaflight)", "mcu": "STM32F405", "text": "board_name AIRBOTF4\nmanufacturer_id AIRB\n# resources\nresource BEEPER 1 B04\nresource MOTOR 1 B00\nresource MOTOR 2 B01\nresource MOTOR 3 A03\nresource MOTOR 4 A02\nresource MOTOR 5 A01\nresource MOTOR 6 A08\nresource PPM 1 B14\nresource PWM 1 B14\nresource PWM 2 B15\nresource PWM 3 C06\nresource PWM 4 C07\nresource PWM 5 C08\nresource PWM 6 C09\nresource LED_STRIP 1 B06\nresource SERIAL_TX 1 A09\nresource SERIAL_TX 3 B10\nresource SERIAL_TX 4 A00\nresource SERIAL_TX 6 C06\nresource SERIAL_RX 1 A10\nresource SERIAL_RX 3 B11\nresource SERIAL_RX 4 A01\nresource SERIAL_RX 6 C07\nresource INVERTER 1 C00\nresource LED 1 B05\nresource SPI_SCK 1 A05\nresource SPI_SCK 3 C10\nresource SPI_MISO 1 A06\nresource SPI_MISO 3 C11\nresource SPI_MOSI 1 A07\nresource SPI_MOSI 3 C12\nresource ESCSERIAL 1 B14\nresource ADC_BATT 1 C02\nresource ADC_CURR 1 C01\nresource BARO_CS 1 C13\nresource PINIO 1 C08\nresource FLASH_CS 1 B03\nresource GYRO_EXTI 1 C04\nresource GYRO_CS 1 A04\nresource USB_DETECT 1 C05\n# timer\ntimer B14 AF9\n# pin B14: TIM12 CH1 (AF9)\ntimer B15 AF9\n# pin B15: TIM12 CH2 (AF9)\ntimer C06 AF3\n# pin C06: TIM8 CH1 (AF3)\ntimer C07 AF3\n# pin C07: TIM8 CH2 (AF3)\ntimer C08 AF3\n# pin C08: TIM8 CH3 (AF3)\ntimer C09 AF3\n# pin C09: TIM8 CH4 (AF3)\ntimer B00 AF2\n# pin B00: TIM3 CH3 (AF2)\ntimer B01 AF2\n# pin B01: TIM3 CH4 (AF2)\ntimer A03 AF1\n# pin A03: TIM2 CH4 (AF1)\ntimer A02 AF1\n# pin A02: TIM2 CH3 (AF1)\ntimer A01 AF2\n# pin A01: TIM5 CH2 (AF2)\ntimer A08 AF1\n# pin A08: TIM1 CH1 (AF1)\ntimer B06 AF2\n# pin B06: TIM4 CH1 (AF2)\n# dma\ndma ADC 1 1\n# ADC 1: DMA2 Stream 4 Channel 0\ndma pin C06 0\n# pin C06: DMA2 Stream 2 Channel 0\ndma pin C07 0\n# pin C07: DMA2 Stream 2 Channel 0\ndma pin C08 0\n# pin C08: DMA2 Stream 2 Channel 0\ndma pin C09 0\n# pin C09: DMA2 Stream 7 Channel 7\ndma pin B00 0\n# pin B00: DMA1 Stream 7 Channel 5\ndma pin B01 0\n# pin B01: DMA1 Stream 2 Channel 5\ndma pin A03 1\n# pin A03: DMA1 Stream 6 Channel 3\ndma pin A02 0\n# pin A02: DMA1 Stream 1 Channel 3\ndma pin A01 0\n# pin A01: DMA1 Stream 4 Channel 6\ndma pin A08 0\n# pin A08: DMA2 Stream 6 Channel 0\ndma pin B06 0\n# pin B06: DMA1 Stream 0 Channel 2\n# feature\nfeature RX_SERIAL\n# master\nset mag_bustype = I2C\nset mag_i2c_device = 2\nset baro_spi_device = 1\nset beeper_inversion = ON\nset beeper_od = OFF\nset system_hse_mhz = 8\nset dashboard_i2c_bus = 2\nset flash_spi_bus = 3\nset gyro_1_bustype = SPI\nset gyro_1_spibus = 1\nset gyro_1_sensor_align = CW270\nset gyro_1_align_yaw = 2700"}]};</script>
+<script>
+(function () {
+  'use strict';
+  var Core = window.FCCore, DATA = APP_DATA;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  var mcu = 'STM32F405', parsed = Core.parseDump(''), state, universe, unplaced = [], history = [], flash = null;
+
+  function counts() {
+    var m = Math.max(0, Math.min(8, parseInt($('mCount').value, 10) || 0));
+    var s = Math.max(0, Math.min(8, parseInt($('sCount').value, 10) || 0));
+    $('mCount').value = m; $('sCount').value = s;
+    return { m: m, s: s };
+  }
+  function refreshUniverse() { var c = counts(); state.mCount = c.m; state.sCount = c.s; universe = Core.buildUniverse(parsed, c.m, c.s, mcu); }
+  let nextOutputs = new Map();
+  function updateOutputChoices() {
+    universe = Core.buildUniverse(parsed, state.mCount, state.sCount, mcu);
+    nextOutputs.clear();
+    const choices = new Set(universe);
+    for (const type of ['MOTOR','SERVO']) {
+      let highest=0;
+      for (const [key,pin] of Object.entries(state.funcPin)) {
+        if (!pin || !key.startsWith(type+' ')) continue;
+        highest=Math.max(highest,Number(key.split(' ')[1]));
+        if (Core.editable(key)) choices.add(key);
+      }
+      const key=type+' '+(highest+1);
+      if (Core.editable(key)) {
+        nextOutputs.set(key, '＋ 추가 '+groupTitle(key)+' → '+key);
+        choices.add(key);
+      }
+    }
+    universe=Array.from(choices).sort(Core.cmpFunc);
+  }
+  var pinOrder = [], pinGroups = {};
+  $('resort').onclick = function(){ pinOrder=[]; pinGroups={}; renderPins(Core.validateRemap(state,DATA,mcu,parsed)); };
+  function initState() { pinOrder=[]; pinGroups={}; var c = counts(); state = Core.newState(parsed, c.m, c.s); refreshUniverse(); unplaced = []; history = []; }
+  function remember() { history.push(JSON.stringify(state)); unplaced = []; }
+
+  function short(x) { return x.replace(/ Stream (\d) Channel (\d)/, ' S$1·Ch$2'); }
+  function T(pin) { return DATA.mcus[mcu].timers[pin] || {}; }
+  function groupTitle(k) {
+    var n = Core.nameOf(k);
+    return n === 'AUTO' ? 'Auto · 기능 미지정' : n === 'MOTOR' ? '모터' : n === 'SERVO' ? '서보' : /^SERIAL/.test(n) ? 'UART' : /^LED/.test(n) ? 'LED' : /^(PPM|PWM)$/.test(n) ? '입력' : '기타';
+  }
+  var DS = { 2: '⚡ DShot', 1: '△ DMA 겹침', 0: '✕ 타이머 DMA 없음' };
+  var MOTOR_GROUPS = { 2: '모터 — ⚡ DShot 가능', 1: '모터 — △ 다른 모터/LED와 DMA 겹침', 0: '모터 — ✕ 타이머 DMA 없음' };
+
+  function optgroups(groups, order) {
+    return order.filter(function (g) { return groups[g]; }).map(function (g) {
+      return '<optgroup label="' + esc(g) + '">' + groups[g].join('') + '</optgroup>';
+    }).join('');
+  }
+
+  const stripKey = 'LED_STRIP 1';
+  function stripLabel(pin) {
+    const from = state.funcPin[stripKey];
+    if (!from) return '＋ 추가 LED Strip';
+    return from === pin ? 'LED Strip' : 'LED Strip (' + from + '에서 이동)';
+  }
+
+  /* 이 핀에 가능한 기능만 */
+  function funcOptions(pin, atPin) {
+    var cur = atPin[0], groups = {};
+    universe.forEach(function (k) {
+      var f = Core.feasible(state, DATA, mcu, pin, k, parsed);
+      if (k !== cur && !f) return;
+      if (!f) f = { dshot: 0 };
+      var motor = Core.nameOf(k) === 'MOTOR';
+      var g = k === stripKey ? 'LED Strip' : nextOutputs.has(k) ? '다음 번호로 추가' : motor ? MOTOR_GROUPS[f.dshot] : groupTitle(k);
+      var from = state.funcPin[k];
+      var label = k === stripKey ? stripLabel(pin) : (nextOutputs.get(k) || k) + (motor ? '  ' + DS[f.dshot] : '') + (from && from !== pin ? '  (' + from + '에서 이동)' : '');
+      (groups[g] = groups[g] || []).push('<option value="' + esc(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(label) + '</option>');
+    });
+    const placeholder = cur?.startsWith('PPM ') ? '<option value="" selected disabled>교체할 기능 선택</option>' :
+      cur?.startsWith('AUTO ') ? '<option selected disabled>Auto '+cur.split(' ')[1]+' · 선택</option>' : '';
+    return placeholder + '<option value="NONE"' + (cur ? '' : ' selected') + '>— 비우기 —</option>' +
+      optgroups(groups, ['다음 번호로 추가', 'LED Strip', MOTOR_GROUPS[2], MOTOR_GROUPS[1], MOTOR_GROUPS[0], '서보', 'UART']);
+  }
+
+  /* 이 기능을 놓을 수 있는 빈 핀만 */
+  function pinOptions(k, cur) {
+    var busy = Core.funcAtPin(state), motor = Core.nameOf(k) === 'MOTOR', groups = {}, n = 0;
+    DATA.pins.forEach(function (p) {
+      if (p === cur || busy[p]) return;
+      var f = Core.feasible(state, DATA, mcu, p, k, parsed);
+      if (!f) return;
+      var known = !parsed.resources.length || parsed.timers[p] != null || parsed.resources.some(function (r) { return r.pin === p; });
+      var g = (motor ? DS[f.dshot] + ' · ' : '') + (known ? '덤프에 있는 핀' : '덤프에 없는 핀');
+      (groups[g] = groups[g] || []).push('<option value="' + p + '">' + p + '</option>');
+      n++;
+    });
+    var order = [];
+    (motor ? [2, 1, 0] : [null]).forEach(function (d) {
+      ['덤프에 있는 핀', '덤프에 없는 핀'].forEach(function (s) { order.push((d == null ? '' : DS[d] + ' · ') + s); });
+    });
+    return { n: n, html: optgroups(groups, order) };
+  }
+
+  function renderAdd() {
+    var sel = $('addFunc'), prev = sel.value;
+    var free = universe.filter(function (k) { return (k === stripKey || !state.funcPin[k]) && pinOptions(k, null).n; });
+    var groups = {};
+    free.forEach(function (k) {
+      var g = k === stripKey ? 'LED Strip' : nextOutputs.has(k) ? '다음 번호로 추가' : groupTitle(k);
+      const label = k === stripKey ? stripLabel(null) : nextOutputs.get(k) || k;
+      (groups[g] = groups[g] || []).push('<option value="' + esc(k) + '">' + esc(label) + '</option>');
+    });
+    sel.innerHTML = '<option value="">기능 선택</option>' + optgroups(groups, ['다음 번호로 추가','LED Strip','모터', '서보', 'UART']);
+    sel.value = free.indexOf(prev) >= 0 ? prev : '';
+    var po = sel.value ? pinOptions(sel.value, null) : { n: 0, html: '' };
+    $('addPin').innerHTML = po.html || '<option value="">핀 선택</option>';
+    $('addPin').disabled = $('addBtn').disabled = !po.n;
+    $('addBtn').textContent = sel.value === stripKey && state.funcPin[stripKey] ? '↗ 이동' : '＋ 추가';
+  }
+
+  function renderPins(v) {
+    var at = v.at, origAt = {};
+    parsed.resources.forEach(function (r) { if (r.pin) (origAt[r.pin] = origAt[r.pin] || []).push(r.name + ' ' + r.idx); });
+    var used = Object.keys(at).sort(function (a, b) { return Core.cmpFunc(at[a][0], at[b][0]) || (a < b ? -1 : 1); });
+    var empty = $('showEmpty').checked ? DATA.pins.filter(function (p) {
+      return !at[p] && Core.hasPin(mcu, DATA, p) && universe.some(function (k) { return Core.feasible(state, DATA, mcu, p, k, parsed); });
+    }) : [];
+    var h = ['<thead><tr><th>기능</th><th>핀</th><th>타이머 (AF)</th><th>DMA</th><th>상태</th></tr></thead><tbody>'];
+    var last = null;
+    const visible=new Set(used.concat(empty));
+
+    for(const p of visible) if(!pinOrder.includes(p)) {
+      pinOrder.push(p);
+      pinGroups[p]=at[p]?groupTitle(at[p][0]):'빈 핀';
+    }
+    const dirty=used.concat(empty).join()!==pinOrder.join() || pinOrder.some(p=>pinGroups[p] !== (at[p]?groupTitle(at[p][0]):'빈 핀'));
+    pinOrder.forEach(function (pin) {
+      var atPin = at[pin] || [], cur = atPin[0];
+      var g = pinGroups[pin];
+      if (g !== last) { h.push('<tr class="port-row ' + (g === '모터' ? 'm' : g === '서보' ? 's' : '') + '"><td colspan="5">' + g + (dirty?' · 마지막 정렬 기준':'') + '</td></tr>'); last = g; }
+      var s = v.sol[pin], row = v.rows[pin];
+      var changed = atPin.slice().sort().join() !== (origAt[pin] || []).slice().sort().join();
+      var cls = cur && Core.nameOf(cur) === 'MOTOR' ? ' motor-sel' : cur && Core.nameOf(cur) === 'SERVO' ? ' servo-sel' : '';
+      var fsel = '<select class="funcsel' + cls + '" data-pin="' + pin + '" aria-label="' + pin + ' 기능">' + funcOptions(pin, atPin) + '</select>' +
+        atPin.slice(cur?.startsWith('PPM ') ? 0 : 1).map(function (k) { return '<span class="xchip">' + esc(k) + '<button data-free="' + esc(k) + '" aria-label="' + esc(k) + ' 해제" title="이 기능만 해제">✕</button></span>'; }).join('');
+      var pcell = '<span class="pinname">' + pin + '</span>';
+      const protect=Core.locked(atPin);
+      if(protect) fsel='<span class="locked">🔒 '+esc(atPin.map(k=>k.startsWith('INAV_FIXED ') ? parsed.inav?.labels[pin]||k : k).join(' / '))+' · 읽기 전용</span>';
+      if(parsed.inav?.shared[pin] && cur?.startsWith('AUTO ')) fsel+='<div class="auto-note">공유: '+esc(parsed.inav.shared[pin].join(', '))+'</div>';
+      if (cur && !protect && Core.editable(cur)) {
+        var po = pinOptions(cur, pin);
+        if (po.n) pcell = '<select class="pinsel" data-func="' + esc(cur) + '" aria-label="' + esc(cur) + ' 핀"><option value="" selected>' + pin + '</option>' + po.html + '</select>';
+      }
+      var tmr = '<span class="auto-note">—</span>', dma = '<span class="no">—</span>';
+      if (s) {
+        var opts = Core.afOptions(DATA, mcu, pin, s.key);
+        tmr = '<select class="afsel" data-afpin="' + pin + '" aria-label="' + pin + ' 타이머">' + opts.map(function (af) {
+          var hasD = (DATA.mcus[mcu].dma[pin][af] || []).length;
+          return '<option value="' + af + '"' + (s.af === af ? ' selected' : '') + '>AF' + af + ' · ' + T(pin)[af] + (hasD ? ' ⚡' : '') + '</option>';
+        }).join('') + '</select>' + (parsed.timers[pin] == null ? ' <span class="auto-note">자동</span>' : '');
+        var list = DATA.mcus[mcu].dma[pin][s.af] || [];
+        if (s.dmaIdx != null && list.length > 1) dma = '<select class="dmasel" data-dmapin="' + pin + '" aria-label="' + pin + ' DMA">' + list.map(function (x, i) {
+          return '<option value="' + i + '"' + (s.dmaIdx === i ? ' selected' : '') + '>' + i + ': ' + short(x) + '</option>';
+        }).join('') + '</select>';
+        else if (s.dmaStr) dma = esc(short(s.dmaStr));
+        if (Core.nameOf(s.key) === 'MOTOR') dma = '<span class="ds ' + (s.dmaStr ? 'yes' : 'nope') + '">' + (s.dmaStr ? '⚡ DShot' : '채널 DMA 없음') + '</span> ' + (s.dmaStr ? dma : '');
+      }
+      if(protect || cur?.startsWith('AUTO ')) {
+        const a=parsed.timers[pin];
+        tmr=a?'AF'+a+' · '+esc(T(pin)[a]||'확인 필요'):'—';
+        dma=parsed.dmaPins[pin]??'—';
+      }
+      var lv = !cur ? 'none' : ['ok', 'info', 'warn', 'error'][row.lv];
+      var msgs = row ? row.msgs : [];
+      h.push('<tr class="' + (changed ? 'changed-row ' : '') + (flash === pin ? 'flash' : '') + '" data-row="' + pin + '">' +
+        '<td data-l="기능">' + fsel + '</td><td data-l="핀">' + pcell + (changed ? '<span class="chb">변경</span>' : '') + '</td>' +
+        '<td class="tmr" data-l="타이머">' + tmr + '</td><td class="dma" data-l="DMA">' + dma + '</td>' +
+        '<td class="stc"><span class="lv ' + lv + '">' + { ok: '정상', info: '참고', warn: '경고', error: '오류', none: '빈 핀' }[lv] + '</span>' +
+        (msgs.length ? '<span class="msgs">' + esc(msgs.join(' · ')) + '</span>' : '') + '</td></tr>');
+    });
+    if (!pinOrder.length) h.push('<tr><td colspan="5" class="empty">왼쪽에 타겟을 붙여넣거나 샘플을 고르면 할당된 핀이 여기에 표시됩니다.</td></tr>');
+    h.push('</tbody>');
+    $('pinTable').innerHTML = h.join('');
+    $('pinTag').textContent = '할당 '+used.length+'핀'+(dirty?' · 행 순서 고정':'');
+  }
+
+  function renderNotes() {
+    const val=k=>esc(Core.setting(parsed,'dshot_'+k)||'미확인');
+    $('dsNote').innerHTML=`<b>DShot</b> · Bitbang ${val('bitbang')} · Burst ${val('burst')} · 양방향 ${val('bidir')}<br>
+      ⚡ 표시는 채널 DMA 기준입니다. 중복 시 다른 DMA 번호나 AF를 먼저 확인하세요. AUTO는 펌웨어가 결정합니다.
+      <details><summary>Bitbang / Burst 처리 방법 · 안내 전용</summary>
+      <code>get dshot</code>으로 지원 항목과 값을 확인하세요. 아래는 각각 별도 예시입니다.<br>
+      <b>Bitbang</b> · GPIO 포트 단위로 DMA와 별도 타이머를 사용합니다. 채널 DMA가 부족하면
+      <code>set dshot_bitbang = ON</code>을 검토하고 타이머와 DMA 여유를 확인하세요.<br>
+      <b>Burst</b> · 같은 타이머의 여러 채널을 업데이트 DMA로 전송합니다.
+      <code>set dshot_bitbang = OFF</code> 후 <code>set dshot_burst = ON</code>을 검토하세요.
+      TIM_UP 및 양방향 DShot 호환성을 확인하세요.<br>
+      두 방식의 실제 DMA 배정은 이 표에서 검증하지 않습니다. LED Strip DMA는 별도입니다.
+      백업 후 프로펠러를 제거하고 재부팅하여 <code>dma show</code>와 모터 동작을 확인하세요. 설정 명령은 출력에 추가되지 않습니다.</details>`;
+  }
+
+  function renderAll() {
+    updateOutputChoices();
+    var v = Core.validateRemap(state, DATA, mcu, parsed);
+    var chips = [['보드', esc(parsed.boardName || '—'), ''], ['MCU', mcu, ''], ['모터', v.counts.motors, 'motor'], ['서보', v.counts.servos, 'servo'], ['UART', v.counts.uarts, ''],
+      ['오류', v.counts.errors, v.counts.errors ? 'err' : 'ok'], ['경고', v.counts.warns, v.counts.warns ? 'warn' : 'ok']];
+    const nAuto=Object.keys(state.funcPin).filter(k=>k.startsWith('AUTO ') && state.funcPin[k]).length;
+    if(parsed.inav) chips.splice(3,0,['Auto',nAuto,'']);
+    $('summary').innerHTML = chips.map(function (c) { return '<div class="schip"><span class="k">' + c[0] + '</span><span class="v ' + c[2] + '">' + c[1] + '</span></div>'; }).join('');
+    $('uartList').innerHTML = v.uarts.length ? v.uarts.map(function (x) {
+      return '<div class="uart-row"><span class="idx">UART' + x.idx + '</span><span class="p">TX ' + (x.tx || '—') + '</span><span class="p">RX ' + (x.rx || '—') + '</span></div>';
+    }).join('') : '<div class="uart-row auto-note">할당 없음</div>';
+    $('recBtn').disabled=!!parsed.inav && nAuto>0;
+    $('copyDiff').disabled=!!parsed.inav;
+    $('srcStatus').textContent = parsed.resources.length ? '리소스 ' + parsed.resources.filter(function (r) { return r.pin; }).length + '개 읽음' : '입력 대기';
+    $('srcStatus').className = 'tag' + (parsed.resources.length ? ' on' : '');
+    renderPins(v); renderAdd(); renderNotes();
+
+    var list = v.errors.concat(unplaced.map(function (k) { return { sev: 'error', msg: k + ': 배치할 수 있는 핀이 없습니다. 다른 핀을 비우거나 개수를 줄이세요.' }; }));
+    $('errList').innerHTML = list.length ? ['error', 'warn', 'info'].map(function (s) {
+      var items = list.filter(function (x) { return x.sev === s; });
+      return items.length ? '<div class="err-sec ' + s + '"><div class="err-sec-h">' + { error: '오류', warn: '경고', info: '참고' }[s] + ' (' + items.length + ')</div>' +
+        items.map(function (x) { return '<div class="err-item ' + s + '"><span class="dot"></span><span>' + esc(x.msg) + '</span></div>'; }).join('') + '</div>' : '';
+    }).join('') : '<div class="ok-box">✓ 발견된 문제 없음</div>';
+    var ne = list.filter(function (x) { return x.sev === 'error'; }).length;
+    $('errTag').textContent = list.length + '건';
+    $('errTag').className = 'tag' + (ne ? ' bad' : ' on');
+
+    var cli = Core.buildRemapCli(state, DATA, mcu, parsed);
+    $('cliDiff').textContent = cli.diff; $('cliFull').textContent = cli.full;
+    $('undoBtn').disabled = !history.length;
+    flash = null;
+  }
+
+  function assign(pin, key) {
+    remember();
+    Core.applyAssign(state, DATA, mcu, pin, key, parsed);
+    if (nextOutputs.has(key) && state.funcPin[key]===pin) {
+      const input=$(key.startsWith('MOTOR ') ? 'mCount' : 'sCount');
+      input.value=Math.max(Number(input.value), Number(key.split(' ')[1]));
+      refreshUniverse();
+    }
+    flash = pin;
+    renderAll();
+  }
+
+  $('pinTable').addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.classList.contains('funcsel')) assign(t.getAttribute('data-pin'), t.value);
+    else if (t.classList.contains('pinsel') && t.value) assign(t.value, t.getAttribute('data-func'));
+    else if (t.classList.contains('afsel')) {
+      var p = t.getAttribute('data-afpin'); remember(); state.pinAF[p] = t.value; delete state.pinDma[p]; flash = p; renderAll();
+    } else if (t.classList.contains('dmasel')) {
+      var q = t.getAttribute('data-dmapin'); remember();
+      state.pinAF[q] = Core.solve(state, DATA, mcu).pins[q].af; state.pinDma[q] = +t.value; flash = q; renderAll();
+    }
+  });
+  $('pinTable').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-free]');
+    if (b) {
+      const key=b.dataset.free, pin=state.funcPin[key];
+      if (!pin || Core.locked(Core.funcAtPin(state)[pin])) return;
+      remember();
+      state.funcPin[key]=null;
+      if (!(Core.funcAtPin(state)[pin] || []).some(Core.needsTimer)) {
+        delete state.pinAF[pin];
+        delete state.pinDma[pin];
+      }
+      flash=pin;
+      renderAll();
+    }
+  });
+  $('addFunc').addEventListener('change', renderAdd);
+  $('addBtn').addEventListener('click', function () {
+    var k = $('addFunc').value, p = $('addPin').value;
+    if (k && p) { $('addFunc').value = ''; assign(p, k); }
+  });
+  ['mCount', 'sCount'].forEach(function (id) { $(id).addEventListener('change', function () { refreshUniverse(); renderAll(); }); });
+  $('recBtn').addEventListener('click', function () {
+    refreshUniverse(); remember();
+    unplaced = Core.recommend(state, DATA, mcu, parsed);
+    showToast(unplaced.length ? unplaced.length + '개 배치 불가 — 오류 목록 확인' : '자동 배치 완료');
+    renderAll();
+  });
+  $('undoBtn').addEventListener('click', function () {
+    if (!history.length) return;
+    state = JSON.parse(history.pop()); unplaced = [];
+    $('mCount').value = state.mCount; $('sCount').value = state.sCount; refreshUniverse(); renderAll();
+  });
+  $('resetBtn').addEventListener('click', function () { initState(); renderAll(); showToast('원본으로 복원'); });
+  $('showEmpty').addEventListener('change', function(){
+    if(!this.checked) { const at=Core.funcAtPin(state); pinOrder=pinOrder.filter(p=>at[p]); }
+    renderAll();
+  });
+  $('mcuSel').addEventListener('change', function () { mcu = $('mcuSel').value;
+    if(parsed.inav) {
+      if(parsed.inav.detected){mcu=parsed.inav.cpu; $('mcuSel').value=mcu;showToast('INAV 타겟 MCU로 고정됩니다');}
+      else loadDump($('dump').value);
+      return;
+    }
+    initState(); renderAll(); });
+
+  function parseInav(text, variant, selected) {
+    const notes = new Set(), defs = new Map(), lines = [], stack = [];
+    const clean = text.replace(/\\\r?\n/g,' ').replace(/\/\*[\s\S]*?\*\//g,' ').replace(/\/\/[^\n]*/g,'');
+    const configs = [...clean.matchAll(/target_(\w+)\s*\(\s*(\w+)/gi)];
+    variant = variant.trim().toUpperCase();
+    const config = configs.find(m => m[2].toUpperCase() === variant) || configs[0];
+    variant = variant || (config && config[2]) || '';
+    if (variant) defs.set(variant,'1');
+    if (config && !configs.some(m => m[2].toUpperCase() === variant)) throw Error('CMakeLists.txt에 없는 변형 이름입니다: '+variant);
+    let active = true, branches = false;
+    function condition(expr) {
+      const s = expr.replace(/defined\s*(?:\(\s*(\w+)\s*\)|(\w+))/g,(_,a,b)=>defs.has(a||b)?'1':'0')
+        .replace(/\b[A-Za-z_]\w*/g,k=>defs.has(k) && defs.get(k)!=='0'?'1':'0').replace(/\s/g,'');
+      if (!/^[01!&|()]+$/.test(s)) throw Error('지원하지 않는 전처리 조건: '+expr);
+      const tokens = s.match(/&&|\|\||./g) || [];
+      let i=0;
+      function atom() {
+        const t=tokens[i++];
+        if(t==='!') return !atom();
+        if(t==='(') { const v=or(); if(tokens[i++]===')') return v; }
+        if(t==='0'||t==='1') return t==='1';
+        throw Error('전처리 조건 확인: '+expr);
+      }
+      function and(){let v=atom(); while(tokens[i]==='&&'){i++;v=atom() && v;} return v;}
+      function or(){let v=and(); while(tokens[i]==='||'){i++;v=and() || v;} return v;}
+      const result=or();
+      if(i!==tokens.length) throw Error('전처리 조건 확인: '+expr);
+      return result;
+    }
+    for (const line of clean.split(/\r?\n/)) {
+      const dir = line.match(/^\s*#\s*(\w+)\s*(.*)$/);
+      if (!dir) { if(active) lines.push(line); continue; }
+      const [,op,raw]=dir, arg=raw.trim();
+      if (['if','ifdef','ifndef'].includes(op)) {
+        branches=true;
+        const yes=active && (op==='if'?condition(arg):defs.has(arg)===(op==='ifdef'));
+        stack.push({parent:active,taken:yes}); active=yes;
+      } else if (op==='elif'||op==='else'||op==='endif') {
+        const last=stack[stack.length-1];
+        if(!last) throw Error('전처리 블록이 불완전합니다.');
+        if(op==='endif') active=stack.pop().parent;
+        else { active=last.parent && !last.taken && (op==='else'||condition(arg)); last.taken ||= active; }
+      } else if(active && op==='define') {
+        const m=arg.match(/^(\w+)(?:\s+(.*))?$/);
+        if(m) defs.set(m[1],m[2]||'1');
+      } else if(active && op==='undef') defs.delete(arg);
+    }
+    if(stack.length) throw Error('#endif가 누락되었습니다.');
+    if(branches) notes.add('조건부 정의: '+(variant||'기본 분기')+' 기준 · 외부 빌드 매크로와 #include는 별도 확인하세요.');
+    const product=(defs.get('USBD_PRODUCT_STRING')||defs.get('TARGET_BOARD_IDENTIFIER')||'').replace(/"/g,'');
+    const id = (config?config[1]:variant+' '+product).toUpperCase();
+    const chip = id.match(/(?:STM32)?([FGH]\d{3}|AT32\w+|APM32\w+)/);
+    const detected=chip && 'STM32'+chip[1];
+    if ((config || detected) && !DATA.mcus[detected]) throw Error('미지원 MCU: '+(config?config[1]:chip[1])+' · F405/411/722/745만 지원합니다.');
+    const cpu=detected||selected, hw=DATA.mcus[cpu];
+    if(!detected) notes.add('MCU 미확인: 선택된 '+cpu+' 기준입니다. 보드 사양을 확인하세요.');
+    const commands=[], af={}, outputs=new Map(), labels={}, shared={}, counts={}, fixed=new Map();
+    function pin(raw) {
+      let v=raw.trim();
+      for(let i=0;i<8 && defs.has(v);i++) v=defs.get(v).trim();
+      return /^P[A-G](?:[0-9]|1[0-5])$/.test(v)?Core.pinToken(v).pin:null;
+    }
+    function reserve(p,name) {
+      if(!fixed.has(p)) fixed.set(p,[]);
+      fixed.get(p).push(name);
+    }
+    function add(p,n,i) {
+      if(outputs.has(p)) {
+        if(outputs.get(p)!==n) {
+          (shared[p] ||= []).push(n+' '+(i||1));
+          notes.add(p+' 공유 후보: '+outputs.get(p)+' / '+n+' · 한 기능만 선택하세요.');
+        }
+        return;
+      }
+      outputs.set(p,n);
+      counts[n]=(counts[n]||0)+1;
+      commands.push('resource '+n+' '+(i||counts[n])+' '+p);
+    }
+    const source=lines.join('\n');
+    for(const match of source.matchAll(/\bDEF_TIM\s*\(([^)]*)\)/g)) {
+      const [tim,ch,raw,use='']=match[1].split(',').map(x=>x.trim());
+      const p=raw && pin(raw);
+      if(!p) {notes.add('핀 확인 필요: '+match[0]);continue;}
+      const n=/TIM_USE_(?:OUTPUT_)?AUTO\b/.test(use)?'AUTO':/MOTOR/.test(use)?'MOTOR':/SERVO/.test(use)?'SERVO':/LED/.test(use)?'LED_STRIP':null;
+      if(!n) { if(!/TIM_USE_(ANY|PWM|PPM|NONE)/.test(use)) reserve(p,use); continue; }
+      const timer=tim+' '+ch, a=Object.keys(hw.timers[p]||{}).find(k=>hw.timers[p][k]===timer);
+      if(a) af[p]=a;
+      else notes.add(p+' '+timer+' 불일치 · MCU와 AF를 확인하세요.');
+      add(p,n);
+      if(n==='AUTO' && /LED/.test(use)) add(p,'LED_STRIP',1);
+    }
+    for(const [key,value] of defs) {
+      const p=pin(value);
+      if(!p) continue;
+      const u=key.match(/^U(?:S)?ART_?(\d+)_(TX|RX)(?:_PIN)?$/);
+      if(u) add(p,'SERIAL_'+u[2],+u[1]);
+      else if(/^(WS281[12]|LED_STRIP)(?:_PIN)?$/.test(key)) add(p,'LED_STRIP',1);
+      else if(/^(BIND_PIN|SOFTSERIAL)/.test(key) && (outputs.has(p)||[...defs].some(([k,v])=>/^U(?:S)?ART|^WS281|^LED_STRIP/.test(k)&&pin(v)===p))) notes.add(p+' 별칭: '+key+' · 동시 사용을 피하세요.');
+      else reserve(p,key);
+    }
+    let r=0;
+    for(const [p,names] of fixed) {
+      labels[p]=names.join(' / ');
+      commands.push('resource INAV_FIXED '+(++r)+' '+p);
+    }
+    if(!commands.length) throw Error('INAV 핀이 없습니다. target.h와 target.c 내용을 확인하세요.');
+    if(!defs.has('TARGET_BOARD_IDENTIFIER')) notes.add('target.h 누락 가능 · UART와 보호 핀이 불완전합니다.');
+    if(!/\bDEF_TIM\s*\(/.test(source)) notes.add('활성 DEF_TIM 없음 · target.c와 보드 변형을 확인하세요.');
+    const result=Core.parseDump(commands.filter(cmd=>{
+      const [,name,,p]=cmd.split(' ');
+      if(name==='INAV_FIXED' || !fixed.has(p)) return true;
+      notes.add(p+' 보호 기능과 '+name+' 중복 · 읽기 전용으로 유지합니다.');
+      return false;
+    }).join('\n'));
+    result.boardName=variant||product||'INAV';
+    result.timers=af;
+    result.inav={cpu,detected,labels,shared,notes:[...notes]};
+    return result;
+  }
+
+  function loadDump(text, override) {
+    try {
+      parsed = /DEF_TIM\s*\(|#\s*define\s+(?:TARGET_BOARD_IDENTIFIER|U(?:S)?ART\d+_[RT]X_PIN|WS2811_PIN)/.test(text)
+        ?parseInav(text,$('variant').value,mcu):Core.parseDump(text);
+    } catch(e) { $('importInfo').textContent='읽기 실패 · 기존 표 유지\n'+e.message; return; }
+    $('importInfo').textContent=parsed.inav?['INAV → Betaflight · Auto는 기능을 지정하거나 비우세요. 미지정 상태에서는 자동 배치가 중지됩니다. 필요한 모터·서보 수를 상단에서 조절하세요.','CLI에는 확정된 네 종류만 포함됩니다. 기타 핀은 보호됩니다.',...parsed.inav.notes].join('\n'):'';
+    var g = parsed.inav?parsed.inav.cpu:override || Core.guessMcu(parsed.boardName);
+    if (g) mcu = g;
+    $('mcuSel').value = mcu;
+    $('mcuHint').textContent = g ? '' : 'MCU 자동 감지 실패 — 직접 확인';
+    var mm = 0, sm = 0;
+    parsed.resources.forEach(function (r) {
+      if (r.name === 'MOTOR' && r.pin && r.idx > mm) mm = r.idx;
+      if (r.name === 'SERVO' && r.pin && r.idx > sm) sm = r.idx;
+    });
+    $('mCount').value = mm || 4; $('sCount').value = sm || (parsed.inav ? 4 : 0);
+    initState(); renderAll();
+    showToast(parsed.resources.length ? '읽기 완료 — 모터 · Auto · 서보 · UART · LED 순으로 정렬' : '읽을 수 있는 resource 줄이 없습니다');
+  }
+  function importSource(parts){
+    $('dump').value=parts.join('\n\n');
+    loadDump($('dump').value);
+  }
+  $('files').onchange=async function(){
+    try {
+      const list=Array.from(this.files).sort((a,b)=>a.name.localeCompare(b.name)).sort((a,b)=>Number(a.name.endsWith('.c'))-Number(b.name.endsWith('.c')));
+      if(list.length) importSource(await Promise.all(list.map(f=>f.text())));
+    }catch(e){$('importInfo').textContent=e.message;}
+  };
+  $('getInav').onclick=async function(){
+    const dir=$('inavName').value.trim().replace(/\/+$/,'').split('/').pop();
+    if(!/^[A-Za-z0-9_-]+$/.test(dir)){ $('importInfo').textContent='INAV 폴더명 또는 폴더 URL을 입력하세요.';return; }
+    this.disabled=true; $('importInfo').textContent='GitHub에서 읽는 중…';
+    try {
+      const parts=await Promise.all(['CMakeLists.txt','target.h','target.c'].map(async f=>{
+        const r=await fetch('https://raw.githubusercontent.com/iNavFlight/inav/master/src/main/target/'+dir+'/'+f);
+        if(!r.ok) throw Error(f+' HTTP '+r.status);
+        return r.text();
+      }));
+      importSource(parts);
+    } catch(e){ $('importInfo').textContent='불러오기 실패: '+e.message+' · 폴더명과 네트워크를 확인하거나 파일을 선택하세요.'; }
+    finally { this.disabled=false; }
+  };
+  $('analyzeBtn').addEventListener('click', function () {
+    if (!$('dump').value.trim()) { showToast('붙여넣은 타겟이 없습니다'); return; }
+    loadDump($('dump').value);
+  });
+  $('dump').addEventListener('paste', function () { setTimeout(function () { if (/DEF_TIM\s*\(|TARGET_BOARD_IDENTIFIER|resource\s|^[A-I]\d\d:/m.test($('dump').value)) loadDump($('dump').value); }, 0); });
+  $('clearBtn').addEventListener('click', function () {
+    $('importInfo').textContent=''; $('files').value=''; $('variant').value=''; $('inavName').value=''; $('dump').value = ''; parsed = Core.parseDump(''); $('mcuHint').textContent = ''; $('mCount').value = 4; $('sCount').value = 0; initState(); renderAll();
+  });
+  var presetSel = $('presetSel');
+  DATA.presets.forEach(function (p, i) {
+    var o = document.createElement('option'); o.value = i; o.textContent = p.name + ' · ' + p.mcu; presetSel.appendChild(o);
+  });
+  presetSel.addEventListener('change', function () {
+    var p = DATA.presets[presetSel.value];
+    if (p) { $('dump').value = p.text; loadDump(p.text, p.mcu); }
+  });
+
+  function copyText(txt, msg) {
+    function fallback() {
+      var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) { }
+      document.body.removeChild(ta); showToast(ok ? msg : '복사 실패 — 직접 선택해서 복사하세요');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(function () { showToast(msg); }, fallback);
+    else fallback();
+  }
+  $('copyDiff').addEventListener('click', function () { copyText($('cliDiff').textContent, '변경분 복사됨'); });
+  $('copyFull').addEventListener('click', function () { copyText($('cliFull').textContent, '전체 덤프 복사됨'); });
+  var toastTimer;
+  function showToast(msg) {
+    var el = $('toast'); el.textContent = msg; el.className = 'toast show';
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.className = 'toast'; }, 1800);
+  }
+
+  $('sCount').value = 0;
+  initState(); renderAll();
+})();
+</script>
+</body>
+</html>

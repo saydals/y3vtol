@@ -63,8 +63,7 @@
 #define SERVO4_PIN           PA15
 #define SERVO5_PIN           PB10
 #define SERVO6_PIN           PB11
-#define SERVO7_PIN           PB15
-#define LED_STRIP_PIN        PA8
+#define LED_STRIP_PIN        PB15
 #define UART1_TX_PIN         PA9
 #define UART2_TX_PIN         PA2
 #define UART3_TX_PIN         PC10
@@ -109,8 +108,7 @@
     TIMER_PIN_MAP( 7, SERVO4_PIN,    1, -1) \
     TIMER_PIN_MAP( 8, SERVO5_PIN,    1, -1) \
     TIMER_PIN_MAP( 9, SERVO6_PIN,    1, -1) \
-    TIMER_PIN_MAP(10, SERVO7_PIN,    3, -1) \
-    TIMER_PIN_MAP(11, LED_STRIP_PIN, 1,  0)
+    TIMER_PIN_MAP(10, LED_STRIP_PIN, 1,  0)
 
 #define ADC1_DMA_OPT                    1
 
