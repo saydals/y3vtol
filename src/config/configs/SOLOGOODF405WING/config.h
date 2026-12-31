@@ -101,24 +101,24 @@
 #define TIMER_PIN_MAPPING \
     TIMER_PIN_MAP( 0, MOTOR1_PIN,    1,  0) \
     TIMER_PIN_MAP( 1, MOTOR2_PIN,    1,  0) \
-    TIMER_PIN_MAP( 2, MOTOR3_PIN,    2,  0) \
-    TIMER_PIN_MAP( 3, MOTOR4_PIN,    2,  0) \
-    TIMER_PIN_MAP( 4, SERVO1_PIN,    2, -1) \
-    TIMER_PIN_MAP( 5, SERVO2_PIN,    2, -1) \
-    TIMER_PIN_MAP( 6, SERVO3_PIN,    2, -1) \
+    TIMER_PIN_MAP( 2, MOTOR3_PIN,    3,  1) \
+    TIMER_PIN_MAP( 3, MOTOR4_PIN,    3,  0) \
+    TIMER_PIN_MAP( 4, SERVO1_PIN,    1, -1) \
+    TIMER_PIN_MAP( 5, SERVO2_PIN,    1, -1) \
+    TIMER_PIN_MAP( 6, SERVO3_PIN,    3, -1) \
     TIMER_PIN_MAP( 7, SERVO4_PIN,    1, -1) \
     TIMER_PIN_MAP( 8, SERVO5_PIN,    1, -1) \
     TIMER_PIN_MAP( 9, SERVO6_PIN,    1, -1) \
     TIMER_PIN_MAP(10, SERVO7_PIN,    3, -1) \
     TIMER_PIN_MAP(11, LED_STRIP_PIN, 1,  0)
 
-#define ADC1_DMA_OPT                    0
+#define ADC1_DMA_OPT                    1
 
 #define SERIALRX_UART                   SERIAL_PORT_USART1
 #define GPS_UART                        SERIAL_PORT_USART3
 #define MSP_UART                        SERIAL_PORT_USART6
 #define DEFAULT_RX_FEATURE              FEATURE_RX_SERIAL
-#define DEFAULT_FEATURES                (FEATURE_GPS | FEATURE_TELEMETRY | FEATURE_OSD | FEATURE_LED_STRIP | FEATURE_AIRMODE)
+#define DEFAULT_FEATURES                (FEATURE_GPS | FEATURE_TELEMETRY | FEATURE_OSD | FEATURE_AIRMODE)
 
 #define MAG_I2C_INSTANCE                I2CDEV_1
 #define BARO_I2C_INSTANCE               I2CDEV_1
