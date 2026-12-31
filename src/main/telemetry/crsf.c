@@ -499,33 +499,64 @@ void crsfFrameFlightMode(sbuf_t *dst)
 
     const bool legacyMode = (telemetryConfig()->crsf_telemetry_mode == CRSF_TELEMETRY_MODE_LEGACY);
 
-    // Default mode ("NORMAL" maps to READY / ARMING on Devo8S in LEGACY mode)
-    const char *flightMode = legacyMode ? "NORMAL" : "ACRO";
+    if (legacyMode) {
+        const char *flightMode = "NORMAL";
+
+        // Modes that are only relevant when disarmed (matches Rotorflight)
+        if (!ARMING_FLAG(ARMED) && isArmingDisabled()) {
+            flightMode = "DISABLED";
+        } else
+#if defined(USE_GPS)
+        if (!ARMING_FLAG(ARMED) && featureIsEnabled(FEATURE_GPS) && (!STATE(GPS_FIX) || !STATE(GPS_FIX_HOME))) {
+            flightMode = "GPS-WAIT";
+        } else
+#endif
+        // Flight modes in decreasing order of importance
+        if (FLIGHT_MODE(FAILSAFE_MODE)) {
+            flightMode = "FAILSAFE";
+        } else if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
+            flightMode = "GPS-RESCUE";
+        } else if (FLIGHT_MODE(POS_HOLD_MODE)) {
+            flightMode = "POSHOLD";
+        } else if (FLIGHT_MODE(PASSTHRU_MODE)) {
+            flightMode = "MANUAL";
+        } else if (FLIGHT_MODE(HORIZON_MODE)) {
+            flightMode = "HORIZON";
+        } else if (FLIGHT_MODE(ANGLE_MODE)) {
+            flightMode = "ANGLE";
+        }
+
+        sbufWriteString(dst, flightMode);
+        sbufWriteU8(dst, ARMING_FLAG(ARMED) ? '*' : ' ');
+    } else {
+        // Acro is the default mode
+        const char *flightMode = "ACRO";
 
 #if defined(USE_GPS)
-    if (!ARMING_FLAG(ARMED) && featureIsEnabled(FEATURE_GPS) && (!STATE(GPS_FIX) || !STATE(GPS_FIX_HOME))) {
-        flightMode = "WAIT"; // Waiting for GPS lock
-    } else
+        if (!ARMING_FLAG(ARMED) && featureIsEnabled(FEATURE_GPS) && (!STATE(GPS_FIX) || !STATE(GPS_FIX_HOME))) {
+            flightMode = "WAIT"; // Waiting for GPS lock
+        } else
 #endif
 
-    // Flight modes in decreasing order of importance
-    if (FLIGHT_MODE(FAILSAFE_MODE)) {
-        flightMode = "!FS!";
-    } else if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
-        flightMode = "RTH";
-    } else if (FLIGHT_MODE(PASSTHRU_MODE)) {
-        flightMode = "MANU";
-    } else if (FLIGHT_MODE(ANGLE_MODE)) {
-        flightMode = "STAB";
-    } else if (FLIGHT_MODE(HORIZON_MODE)) {
-        flightMode = "HOR";
-    } else if (!legacyMode && airmodeIsEnabled()) {
-        flightMode = "AIR";
-    }
+        // Flight modes in decreasing order of importance
+        if (FLIGHT_MODE(FAILSAFE_MODE)) {
+            flightMode = "!FS!";
+        } else if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
+            flightMode = "RTH";
+        } else if (FLIGHT_MODE(PASSTHRU_MODE)) {
+            flightMode = "MANU";
+        } else if (FLIGHT_MODE(ANGLE_MODE)) {
+            flightMode = "STAB";
+        } else if (FLIGHT_MODE(HORIZON_MODE)) {
+            flightMode = "HOR";
+        } else if (airmodeIsEnabled()) {
+            flightMode = "AIR";
+        }
 
-    sbufWriteString(dst, flightMode);
-    if (legacyMode ? ARMING_FLAG(ARMED) : !ARMING_FLAG(ARMED)) {
-        sbufWriteU8(dst, '*');
+        sbufWriteString(dst, flightMode);
+        if (!ARMING_FLAG(ARMED)) {
+            sbufWriteU8(dst, '*');
+        }
     }
     sbufWriteU8(dst, '\0');     // zero-terminate string
     // write in the frame length
