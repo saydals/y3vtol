@@ -50,7 +50,7 @@
 #define USE_SERVOS
 #endif
 
-#define DEFAULT_DSHOT_BITBANG DSHOT_BITBANG_OFF
+#define DEFAULT_DSHOT_BITBANG DSHOT_BITBANG_AUTO
 
 #define BEEPER_PIN           PC15
 #define MOTOR1_PIN           PB7
