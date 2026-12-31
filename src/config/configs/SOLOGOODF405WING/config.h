@@ -92,7 +92,7 @@
 #define SPI3_SDO_PIN         PB5
 #define ADC_VBAT_PIN         PC0
 #define ADC_CURR_PIN         PC1
-#define ADC_RSSI_PIN         PC4
+#define ADC_RSSI_PIN         PC5
 #define SDCARD_SPI_CS_PIN    PC14
 #define PINIO1_PIN           PC13
 #define MAX7456_SPI_CS_PIN   PB12
@@ -122,6 +122,7 @@
 
 #define MAG_I2C_INSTANCE                I2CDEV_1
 #define BARO_I2C_INSTANCE               I2CDEV_1
+#define DEFAULT_BARO_DEVICE             BARO_DPS310
 #define DEFAULT_BLACKBOX_DEVICE         BLACKBOX_DEVICE_SDCARD
 #define DEFAULT_CURRENT_METER_SOURCE    CURRENT_METER_ADC
 #define DEFAULT_VOLTAGE_METER_SOURCE    VOLTAGE_METER_ADC
