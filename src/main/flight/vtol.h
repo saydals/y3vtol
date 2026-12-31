@@ -48,6 +48,17 @@ typedef struct vtolConfig_s {
 
 PG_DECLARE(vtolConfig_t, vtolConfig);
 
+// M3 테일 모터 설정 (PG_VTOL_CONFIG는 불변 유지, 신규 파라미터는 별도 PG에 수용)
+typedef struct vtolTailConfig_s {
+    uint16_t mc2fw_motor_fade_ms; // MC->FW 전환 Hold 종료 후 M3를 0으로 서서히 줄이는 시간 (ms, 0=즉시 정지)
+    uint8_t  tail_ff;             // M3 쓰로틀 피드포워드 K_ff (%)
+    uint8_t  tail_idle;           // 호버 중 M3 최소 아이들 (%)
+    uint8_t  tail_max;            // M3 최대 출력 상한 (%)
+    int16_t  level_pitch;         // 트리콥터 목표 피치 수평 기준 오프셋 (0.1deg 단위)
+} vtolTailConfig_t;
+
+PG_DECLARE(vtolTailConfig_t, vtolTailConfig);
+
 extern uint8_t currentVtolProfileIndex;
 
 static inline uint8_t vtolGetActiveProfile(void)
@@ -75,3 +86,8 @@ void vtolNotifyTransitionStart(uint8_t fromProfile, uint8_t toProfile, const int
 void vtolApplyTiltServoTransition(int16_t targetServos[]);
 bool vtolIsTiltTransitionActive(void);
 bool vtolIsMc2FwMotorDelayActive(void);
+float vtolGetMc2FwTailGain(void);   // Hold 1.0 -> Fade smoothstep 1->0 -> 0
+bool vtolTailControlActive(void);   // Y3 트리콥터 모드에서 M3 독립 제어 사용 여부
+float vtolTailAirGate(float throttle); // G_air(T)
+int vtolTailClampSign(void);        // M3 포화 방향 (-1 idle / 0 / +1 max)
+void vtolTailSetClampSign(int sign);

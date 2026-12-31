@@ -395,11 +395,19 @@ static void applyRpmLimiter(mixerRuntime_t *mixer)
 }
 #endif // USE_RPM_LIMIT
 
+// Y3 VTOL: 트리콥터 모드에서 M3는 정규화/믹스 범위 계산에서 제외 (M1/M2만 대상)
+static inline int mixerNormMotorCount(void)
+{
+    return vtolTailControlActive() ? (VTOL_MOTOR_COUNT - 1) : mixerRuntime.motorCount;
+}
+
 static void applyMixToMotors(float motorMix[MAX_SUPPORTED_MOTORS], motorMixer_t *activeMixer, float scaledAxisPidPitch)
 {
     // Now add in the desired throttle, but keep in a range that doesn't clip adjusted
     // roll/pitch/yaw. This could move throttle down, but also up for those low throttle flips.
-    for (int i = 0; i < mixerRuntime.motorCount; i++) {
+    const int normMotorCount = mixerNormMotorCount();
+    const bool tailControl = vtolTailControlActive();
+    for (int i = 0; i < normMotorCount; i++) {
         if (activeMixer[i].throttle <= 0.0f) {
             motor[i] = mixerRuntime.disarmMotorOutput;
             continue;
@@ -429,8 +437,42 @@ static void applyMixToMotors(float motorMix[MAX_SUPPORTED_MOTORS], motorMixer_t 
     }
 
     // Y3 VTOL: 현재 모드에서 사용하지 않는 모터(예: 비행기 모드의 3번 꼬리 모터) 즉시 완전 정지
-    for (int i = mixerRuntime.motorCount; i < MAX_SUPPORTED_MOTORS; i++) {
+    for (int i = tailControl ? normMotorCount : mixerRuntime.motorCount; i < MAX_SUPPORTED_MOTORS; i++) {
         motor[i] = mixerRuntime.disarmMotorOutput;
+    }
+
+    // Y3 VTOL: 트리콥터 모드 M3 독립 호버 제어 (설계서 §4.2)
+    //   m3 = tail_ff/100 * T + G_air(T) * pidPitch  ->  [idle, max] clamp
+    //   K_h*dx 항은 F3 범위(현재 0). 일반 mmix 정규화와 분리되어 M1/M2 포화에 영향 주지 않음.
+    if (tailControl) {
+        const float gAir = vtolTailAirGate(throttle);
+        const float ff = vtolTailConfig()->tail_ff / 100.0f;
+        const float idle = MIN(vtolTailConfig()->tail_idle, vtolTailConfig()->tail_max) / 100.0f;
+        const float maxOut = vtolTailConfig()->tail_max / 100.0f;
+        const float unclamped = ff * throttle + gAir * motorOutputMixSign * scaledAxisPidPitch * 1.333333f;
+        const float m3 = constrainf(unclamped, idle, maxOut);
+
+        // 양방향 anti-windup 용: 포화 방향 전달 (PID I-term 적분 방향 제한)
+        vtolTailSetClampSign((ARMING_FLAG(ARMED) && gAir > 0.0f) ? ((unclamped > maxOut) ? 1 : ((unclamped < idle) ? -1 : 0)) : 0);
+        // 지상 게이트: 비행 중이 아니면 Pitch I-term 제거
+        if (gAir <= 0.0f) {
+            pidResetItermAxis(FD_PITCH);
+        }
+
+        float tailOutput = motorOutputMin + motorOutputRange * m3;
+        if (failsafeIsActive()) {
+#ifdef USE_DSHOT
+            if (isMotorProtocolDshot()) {
+                tailOutput = (tailOutput < motorRangeMin) ? mixerRuntime.disarmMotorOutput : tailOutput;
+            }
+#endif
+            tailOutput = constrainf(tailOutput, mixerRuntime.disarmMotorOutput, motorRangeMax);
+        } else {
+            tailOutput = constrainf(tailOutput, motorRangeMin, motorRangeMax);
+        }
+        motor[VTOL_MOTOR_COUNT - 1] = tailOutput;
+    } else {
+        vtolTailSetClampSign(0);
     }
 
     // Y3 VTOL: 트리콥터 -> 비행기 전환 시 설정된 지연 시간 동안 M3 꼬리 모터 피치 안정화 유지 후 정지
@@ -444,6 +486,8 @@ static void applyMixToMotors(float motorMix[MAX_SUPPORTED_MOTORS], motorMixer_t 
         tailOutput = pidApplyThrustLinearization(tailOutput);
 #endif
         tailOutput = motorOutputMin + motorOutputRange * tailOutput;
+        // Fade: (출력 - motorOutputMin)에 gain 적용 (fade=0이면 Hold 동안 1.0, 종료 시 비활성 = 기존 동작)
+        tailOutput = motorOutputMin + (tailOutput - motorOutputMin) * vtolGetMc2FwTailGain();
         if (failsafeIsActive()) {
 #ifdef USE_DSHOT
             if (isMotorProtocolDshot()) {
@@ -531,7 +575,8 @@ static void applyMixerAdjustmentLinear(float *motorMix, const bool airmodeEnable
     float minMotor = FLT_MAX;
     float maxMotor = FLT_MIN;
 
-    for (int i = 0; i < mixerRuntime.motorCount; ++i) {
+    const int normMotorCount = mixerNormMotorCount();
+    for (int i = 0; i < normMotorCount; ++i) {
         if (mixerConfig()->mixer_type == MIXER_LINEAR) {
             motorMix[i] = scaleRangef(throttle, 0.0f, 1.0f, motorMix[i] + motorMixDelta, motorMix[i] - motorMixDelta);
         } else {
@@ -593,7 +638,8 @@ static void applyMixerAdjustmentEzLand(float *motorMix, const float motorMixMin,
 
     // scale motor values
     const float normalizationFactor = baseNormalizationFactor * fminf(1.0f, ezLandFactor);
-    for (int i = 0; i < mixerRuntime.motorCount; i++) {
+    const int normMotorCount = mixerNormMotorCount();
+    for (int i = 0; i < normMotorCount; i++) {
         motorMix[i] *= normalizationFactor;
     }
     motorMixRange *= baseNormalizationFactor;
@@ -628,7 +674,8 @@ static void applyMixerAdjustment(float *motorMix, const float motorMixMin, const
 
     const float motorMixNormalizationFactor = motorMixRange > 1.0f ? airmodeTransitionPercent / motorMixRange : airmodeTransitionPercent;
 
-    for (int i = 0; i < mixerRuntime.motorCount; i++) {
+    const int normMotorCount = mixerNormMotorCount();
+    for (int i = 0; i < normMotorCount; i++) {
         motorMix[i] *= motorMixNormalizationFactor;
     }
 
@@ -732,7 +779,11 @@ FAST_CODE_NOINLINE void mixTable(timeUs_t currentTimeUs)
     // ??? Where is the optimal location for this code?
     float motorMix[MAX_SUPPORTED_MOTORS];
     float motorMixMax = 0, motorMixMin = 0;
-    for (int i = 0; i < mixerRuntime.motorCount; i++) {
+    const int normMotorCount = mixerNormMotorCount();
+    for (int i = 0; i < MAX_SUPPORTED_MOTORS; i++) {
+        motorMix[i] = 0.0f;
+    }
+    for (int i = 0; i < normMotorCount; i++) {
         float mix =
             scaledAxisPidRoll  * activeMixer[i].roll +
             scaledAxisPidPitch * activeMixer[i].pitch +

@@ -1807,6 +1807,13 @@ const clivalue_t valueTable[] = {
     { "vtol_fw2mc_tilt_ms",       VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_VTOL_CONFIG, offsetof(vtolConfig_t, fw2mc_tilt_ms) },
     { "vtol_mc2fw_motor_delay_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 5000 }, PG_VTOL_CONFIG, offsetof(vtolConfig_t, mc2fw_motor_delay_ms) },
 
+// PG_VTOL_TAIL_CONFIG (Y3 VTOL M3 tail motor - shared MASTER_VALUE)
+    { "vtol_mc2fw_motor_fade_ms", VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 0, 3000 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, mc2fw_motor_fade_ms) },
+    { "vtol_tail_ff",             VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, tail_ff) },
+    { "vtol_tail_idle",           VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, tail_idle) },
+    { "vtol_tail_max",            VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, tail_max) },
+    { "vtol_level_pitch",         VAR_INT16  | MASTER_VALUE, .config.minmax = { -200, 200 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, level_pitch) },
+
 #ifdef USE_POSITION_HOLD
 // PG_POSHOLD_CONFIG (Tricopter only; Betaflight 2025.12.5)
     { "pos_hold_without_mag",      VAR_UINT8  | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_POSHOLD_CONFIG, offsetof(posHoldConfig_t, posHoldWithoutMag) },

@@ -50,6 +50,7 @@
 #include "flight/gps_rescue.h"
 #include "flight/imu.h"
 #include "flight/mixer.h"
+#include "flight/vtol.h"
 #include "flight/position_hold.h"
 #include "flight/rpm_filter.h"
 
@@ -246,6 +247,13 @@ void pidResetIterm(void) {
   }
 }
 
+void pidResetItermAxis(int axis) {
+  pidData[axis].I = 0.0f;
+#if defined(USE_ABSOLUTE_CONTROL)
+  axisError[axis] = 0.0f;
+#endif
+}
+
 void pidUpdateTpaFactor(float throttle) {
   static bool isTpaLowFaded = false;
   // don't permit throttle > 1 & throttle < 0 ? is this needed ? can throttle be
@@ -401,6 +409,13 @@ pidLevel(int axis, const pidProfile_t *pidProfile,
         angleLimit = fminf(0.5f * autopilotConfig()->maxAngle, angleLimit);
       }
     }
+  }
+#endif
+#ifdef USE_SERVOS
+  // Y3 VTOL: 트리콥터 목표 피치 수평 기준 오프셋 (0.1deg 단위)
+  if (axis == FD_PITCH && vtolTailControlActive() &&
+      !FLIGHT_MODE(GPS_RESCUE_MODE | POS_HOLD_MODE)) {
+    angleTarget += vtolTailConfig()->level_pitch * 0.1f;
   }
 #endif
   const float currentAngle = (attitude.raw[axis] - angleTrim->raw[axis]) /
@@ -1140,8 +1155,15 @@ void FAST_CODE pidController(const pidProfile_t *pidProfile,
         pidRuntime.itermAccelerator = 0.0f; // no antigravity on yaw iTerm
       }
     }
-    const float iTermChange = (Ki + pidRuntime.itermAccelerator) * dynCi *
-                              pidRuntime.dT * itermErrorRate;
+    float iTermChange = (Ki + pidRuntime.itermAccelerator) * dynCi *
+                        pidRuntime.dT * itermErrorRate;
+    // Y3 VTOL: M3가 idle/max에 포화된 방향으로의 Pitch I-term 적분 정지 (양방향 anti-windup)
+    if (axis == FD_PITCH && vtolTailControlActive()) {
+      const int clampSign = vtolTailClampSign();
+      if (clampSign != 0 && iTermChange * (float)clampSign > 0.0f) {
+        iTermChange = 0.0f;
+      }
+    }
     pidData[axis].I = constrainf(previousIterm + iTermChange,
                                  -pidRuntime.itermLimit, pidRuntime.itermLimit);
 

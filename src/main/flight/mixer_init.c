@@ -81,9 +81,9 @@ static const motorMixer_t mixerQuadX[] = {
 #ifndef USE_QUAD_MIXER_ONLY
 // Y3 VTOL 모터 배선 통일: M1=전방 우측(FRONT_R), M2=전방 좌측(FRONT_L), M3=후방 꼬리(REAR)
 static const motorMixer_t mixerTricopter[] = {
-    { 1.0f, -1.0f, -0.666667f,  0.0f },     // M1: FRONT_R
-    { 1.0f,  1.0f, -0.666667f,  0.0f },     // M2: FRONT_L
-    { 1.0f,  0.0f,  1.333333f,  0.0f },     // M3: REAR (Tail)
+    { 1.0f, -1.0f,  0.0f,       0.0f },     // M1: FRONT_R (Roll only; 피치는 M3 독립 제어)
+    { 1.0f,  1.0f,  0.0f,       0.0f },     // M2: FRONT_L (Roll only)
+    { 1.0f,  0.0f,  1.333333f,  0.0f },     // M3: REAR (Tail) - applyMixToMotors의 Y3 테일 경로에서 독립 구동(정규화 제외)
 };
 
 static const motorMixer_t mixerQuadP[] = {

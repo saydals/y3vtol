@@ -27,6 +27,8 @@
 #include "pg/pg.h"
 #include "pg/pg_ids.h"
 
+#include "flight/mixer.h"
+
 #include "vtol.h"
 
 uint8_t currentVtolProfileIndex = VTOL_PROFILE_AIRPLANE;
@@ -41,6 +43,17 @@ PG_RESET_TEMPLATE(vtolConfig_t, vtolConfig,
     .mc2fw_motor_delay_ms = 0,
 );
 
+// 신규 PG (버전 0): 기존 PG_VTOL_CONFIG의 EEPROM 설정을 리셋하지 않기 위해 분리
+PG_REGISTER_WITH_RESET_TEMPLATE(vtolTailConfig_t, vtolTailConfig, PG_VTOL_TAIL_CONFIG, 0);
+
+PG_RESET_TEMPLATE(vtolTailConfig_t, vtolTailConfig,
+    .mc2fw_motor_fade_ms = 0,
+    .tail_ff = 20,
+    .tail_idle = 6,
+    .tail_max = 100,
+    .level_pitch = 0,
+);
+
 static bool     tiltTransitionActive = false;
 static timeMs_t transitionStartMs = 0;
 static uint16_t activeDelayMs = 0;
@@ -50,6 +63,8 @@ static int16_t  startTiltServoPwm[VTOL_TILT_SERVO_COUNT] = { 1500, 1500 };
 static bool     motorTransitionActive = false;
 static timeMs_t motorTransitionStartMs = 0;
 static uint16_t activeMotorDelayMs = 0;
+static uint16_t activeMotorFadeMs = 0;
+static int      tailClampSign = 0;
 
 void vtolNotifyTransitionStart(uint8_t fromProfile, uint8_t toProfile, const int16_t currentServos[])
 {
@@ -63,6 +78,7 @@ void vtolNotifyTransitionStart(uint8_t fromProfile, uint8_t toProfile, const int
     if (isMcToFw && vtolConfig()->mc2fw_motor_delay_ms > 0) {
         motorTransitionStartMs = millis();
         activeMotorDelayMs = vtolConfig()->mc2fw_motor_delay_ms;
+        activeMotorFadeMs = vtolTailConfig()->mc2fw_motor_fade_ms;
         motorTransitionActive = true;
     } else {
         motorTransitionActive = false;
@@ -132,10 +148,53 @@ bool vtolIsMc2FwMotorDelayActive(void)
         return false;
     }
 
-    if ((uint32_t)(millis() - motorTransitionStartMs) >= activeMotorDelayMs) {
+    // Hold + Fade 구간 동안 활성
+    if ((uint32_t)(millis() - motorTransitionStartMs) >= (uint32_t)activeMotorDelayMs + (uint32_t)activeMotorFadeMs) {
         motorTransitionActive = false;
         return false;
     }
 
     return true;
+}
+
+float vtolGetMc2FwTailGain(void)
+{
+    if (!vtolIsMc2FwMotorDelayActive()) {
+        return 0.0f;
+    }
+
+    const uint32_t elapsedMs = millis() - motorTransitionStartMs;
+    if (elapsedMs < activeMotorDelayMs || activeMotorFadeMs == 0) {
+        return 1.0f;
+    }
+
+    const float x = constrainf((float)(elapsedMs - activeMotorDelayMs) / (float)activeMotorFadeMs, 0.0f, 1.0f);
+    const float s = x * x * (3.0f - 2.0f * x);
+    return 1.0f - s;
+}
+
+// Y3 트리콥터 모드 판정: 모터 3개(M1~M3)로 구성된 트리콥터 믹서
+bool vtolTailControlActive(void)
+{
+#ifdef USE_SERVOS
+    return mixerIsTricopter() && getMotorCount() == VTOL_MOTOR_COUNT;
+#else
+    return false;
+#endif
+}
+
+// 지상 게이트 G_air(T): T<0.05 -> 0, 0.05..0.20 선형 램프, >0.20 -> 1
+float vtolTailAirGate(float throttle)
+{
+    return constrainf((throttle - 0.05f) / 0.15f, 0.0f, 1.0f);
+}
+
+int vtolTailClampSign(void)
+{
+    return tailClampSign;
+}
+
+void vtolTailSetClampSign(int sign)
+{
+    tailClampSign = sign;
 }
