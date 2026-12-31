@@ -105,6 +105,7 @@
 
 #define SERIALRX_UART           SERIAL_PORT_USART2
 #define DEFAULT_RX_FEATURE      FEATURE_RX_SERIAL
+#define DEFAULT_FEATURES        (FEATURE_TELEMETRY)
 
 // Verified STM32F405 1-based timer occurrence indices (3-motor Y3 VTOL layout on FlyingRCF4mini)
 //   PC9  idx 2 -> TIM8 CH4  (MOTOR 1 - Front Right)

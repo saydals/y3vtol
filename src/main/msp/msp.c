@@ -1613,13 +1613,6 @@ case MSP_NAME:
         sbufWriteU8(dst, Y3_RESCUE_FLAGS);
         y3RescueFields(dst, false, false);
         break;
-#ifdef USE_TELEMETRY_CRSF
-    case MSP2_Y3_CRSF_TELEMETRY:
-        sbufWriteU8(dst, telemetryConfig()->crsf_telemetry_mode);
-        sbufWriteU16(dst, telemetryConfig()->crsf_telemetry_link_rate);
-        sbufWriteU16(dst, telemetryConfig()->crsf_telemetry_link_ratio);
-        break;
-#endif
     case MSP_GPS_RESCUE:
         sbufWriteU16(dst, gpsRescueConfig()->maxRescueAngle);
         sbufWriteU16(dst, gpsRescueConfig()->returnAltitudeM);
@@ -1656,6 +1649,14 @@ case MSP_NAME:
         sbufWriteU16(dst, gpsRescueConfig()->yawP);
         break;
 #endif
+#endif
+
+#ifdef USE_TELEMETRY_CRSF
+    case MSP2_Y3_CRSF_TELEMETRY:
+        sbufWriteU8(dst, telemetryConfig()->crsf_telemetry_mode);
+        sbufWriteU16(dst, telemetryConfig()->crsf_telemetry_link_rate);
+        sbufWriteU16(dst, telemetryConfig()->crsf_telemetry_link_ratio);
+        break;
 #endif
 
 #if defined(USE_ACC)
@@ -2948,20 +2949,6 @@ static mspResult_e mspProcessInCommand(mspDescriptor_t srcDesc, int16_t cmdMSP, 
         break;
 #endif
 
-#ifdef USE_GPS
-#ifdef USE_GPS_RESCUE
-    case MSP2_SET_Y3_RESCUE: {
-        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 2 + 2 * Y3_RESCUE_WORDS
-            || sbufReadU8(src) != Y3_RESCUE_VERSION || sbufReadU8(src) != Y3_RESCUE_FLAGS) {
-            return MSP_RESULT_ERROR;
-        }
-        sbuf_t check = *src;
-        if (!y3RescueFields(&check, true, false) || sbufBytesRemaining(&check)) {
-            return MSP_RESULT_ERROR;
-        }
-        y3RescueFields(src, true, true);
-        break;
-    }
 #ifdef USE_TELEMETRY_CRSF
     case MSP2_SET_Y3_CRSF_TELEMETRY: {
         if (sbufBytesRemaining(src) < 5) {
@@ -2979,6 +2966,21 @@ static mspResult_e mspProcessInCommand(mspDescriptor_t srcDesc, int16_t cmdMSP, 
         break;
     }
 #endif
+
+#ifdef USE_GPS
+#ifdef USE_GPS_RESCUE
+    case MSP2_SET_Y3_RESCUE: {
+        if (ARMING_FLAG(ARMED) || sbufBytesRemaining(src) != 2 + 2 * Y3_RESCUE_WORDS
+            || sbufReadU8(src) != Y3_RESCUE_VERSION || sbufReadU8(src) != Y3_RESCUE_FLAGS) {
+            return MSP_RESULT_ERROR;
+        }
+        sbuf_t check = *src;
+        if (!y3RescueFields(&check, true, false) || sbufBytesRemaining(&check)) {
+            return MSP_RESULT_ERROR;
+        }
+        y3RescueFields(src, true, true);
+        break;
+    }
     case MSP_SET_GPS_RESCUE:
         gpsRescueConfigMutable()->maxRescueAngle = sbufReadU16(src);
         gpsRescueConfigMutable()->returnAltitudeM = sbufReadU16(src);
