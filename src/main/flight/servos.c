@@ -690,9 +690,9 @@ void servoMixer(void)
         if (currentServoMixer[i].box == 0 || IS_RC_MODE_ACTIVE(BOXSERVO1 + currentServoMixer[i].box - 1)) {
             uint8_t target = currentServoMixer[i].targetChannel;
             uint8_t from = currentServoMixer[i].inputSource;
-            uint16_t servo_width = servoParams(target)->max - servoParams(target)->min;
-            int16_t min = currentServoMixer[i].min * servo_width / 100 - servo_width / 2;
-            int16_t max = currentServoMixer[i].max * servo_width / 100 - servo_width / 2;
+            const int16_t SERVO_MIXER_FULL_RANGE = 1000;
+            int16_t min = currentServoMixer[i].min * SERVO_MIXER_FULL_RANGE / 100 - SERVO_MIXER_FULL_RANGE / 2;
+            int16_t max = currentServoMixer[i].max * SERVO_MIXER_FULL_RANGE / 100 - SERVO_MIXER_FULL_RANGE / 2;
 
             if (currentServoMixer[i].speed == 0)
                 currentOutput[i] = input[from];
