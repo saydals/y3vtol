@@ -373,6 +373,10 @@ static void validateAndFixConfig(void)
         rxConfigMutable()->rssi_src_frame_errors = false;
     }
 
+    if (failsafeConfig()->failsafe_procedure >= FAILSAFE_PROCEDURE_COUNT) {
+        failsafeConfigMutable()->failsafe_procedure = FAILSAFE_PROCEDURE_DROP_IT;
+    }
+
     if (featureIsConfigured(FEATURE_3D) || !featureIsConfigured(FEATURE_GPS) 
 #if !defined(USE_GPS) || !defined(USE_GPS_RESCUE)
         || true
@@ -904,6 +908,11 @@ void changePidProfile(uint8_t pidProfileIndex)
     systemConfigMutable()->pidProfileIndex = pidProfileIndex;
 
     if (nextVtolProfile != prevVtolProfile) {
+#ifdef USE_RUNAWAY_TAKEOFF
+        if (ARMING_FLAG(ARMED)) {
+            runawayTakeoffDisableForFlight();
+        }
+#endif
 #ifdef USE_SERVOS
         vtolNotifyTransitionStart(prevVtolProfile, nextVtolProfile, servo);
 #endif

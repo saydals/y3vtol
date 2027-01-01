@@ -801,7 +801,7 @@ bool processRx(timeUs_t currentTimeUs)
         airmodeIsActivated = false;
     }
 
-    if (ARMING_FLAG(ARMED) && (airmodeIsActivated || throttleActive || launchControlActive || isFixedWing())) {
+    if (ARMING_FLAG(ARMED) && (airmodeIsActivated || throttleActive || launchControlActive)) {
         pidSetItermReset(false);
         pidStabilisationState(PID_STABILISATION_ON);
     } else {
@@ -1064,7 +1064,7 @@ void processRxModes(timeUs_t currentTimeUs)
     }
 #endif
 
-    if (IS_RC_MODE_ACTIVE(BOXPASSTHRU)) {
+    if (IS_RC_MODE_ACTIVE(BOXPASSTHRU) && isFixedWing() && !failsafeIsActive()) {
         ENABLE_FLIGHT_MODE(PASSTHRU_MODE);
     } else {
         DISABLE_FLIGHT_MODE(PASSTHRU_MODE);
@@ -1108,6 +1108,16 @@ void processRxModes(timeUs_t currentTimeUs)
 
     pidSetAntiGravityState(IS_RC_MODE_ACTIVE(BOXANTIGRAVITY) || featureIsEnabled(FEATURE_ANTI_GRAVITY));
 }
+
+#ifdef USE_RUNAWAY_TAKEOFF
+void runawayTakeoffDisableForFlight(void)
+{
+    runawayTakeoffCheckDisabled = true;
+    runawayTakeoffDeactivateUs = 0;
+    runawayTakeoffAccumulatedUs = 0;
+    runawayTakeoffTriggerUs = 0;
+}
+#endif
 
 static FAST_CODE_NOINLINE void subTaskPidController(timeUs_t currentTimeUs)
 {

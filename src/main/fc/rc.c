@@ -766,13 +766,14 @@ FAST_CODE_NOINLINE void updateRcCommands(void)
         static bool latchLo[3];
 
         if (IS_RC_MODE_ACTIVE(BOXUSER2)
+            && isFixedWing()
             && !FLIGHT_MODE(ANGLE_MODE)
             && !FLIGHT_MODE(HORIZON_MODE))
         {
             // Capture baseline on mode entry (once)
             if (!boardAlignModeActive) {
                 boardAlignModeActive = true;
-                boardAlignBaseline[ROLL]  = rcCommand[ROLL];
+                boardAlignBaseline[ROLL]  = 0;
                 boardAlignBaseline[PITCH] = 0;
                 boardAlignBaseline[YAW]   = 0;
                 for (int i = 0; i < 3; i++) {
@@ -849,6 +850,7 @@ FAST_CODE_NOINLINE void updateRcCommands(void)
         static bool latchLo[3];
 
         if (IS_RC_MODE_ACTIVE(BOXHEADFREE)
+            && isFixedWing()
             && !IS_RC_MODE_ACTIVE(BOXUSER2)            // Board Align과 상호배타
             && !FLIGHT_MODE(ANGLE_MODE)                // ANGLE 모드에서 차단
             && !FLIGHT_MODE(HORIZON_MODE))             // HORIZON 모드에서 차단
@@ -856,7 +858,7 @@ FAST_CODE_NOINLINE void updateRcCommands(void)
             // 모드 진입 시: 베이스라인 캡처, originalMiddle 캡처, 래치 초기화
             if (!servoTrimModeActive) {
                 servoTrimModeActive = true;
-                servoTrimBaseline[ROLL]  = rcCommand[ROLL];  // 에일러론은 활성 시점 값 유지
+                servoTrimBaseline[ROLL]  = 0;                 // M-5: 에일러론도 0 고정 (진입 시 롤 고정 방지)
                 servoTrimBaseline[PITCH] = 0;                 // 엘리베이터는 0 고정
                 servoTrimBaseline[YAW]   = 0;                 // 러더는 0 고정
                 for (int s = 0; s < MAX_SUPPORTED_SERVOS; s++) {

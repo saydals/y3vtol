@@ -40,7 +40,7 @@ PG_RESET_TEMPLATE(vtolConfig_t, vtolConfig,
     .fw2mc_delay_ms = 0,
     .mc2fw_tilt_ms  = 0,
     .fw2mc_tilt_ms  = 0,
-    .mc2fw_motor_delay_ms = 0,
+    .mc2fw_motor_delay_ms = 1000,
 );
 
 // 신규 PG (버전 0): 기존 PG_VTOL_CONFIG의 EEPROM 설정을 리셋하지 않기 위해 분리
@@ -59,6 +59,8 @@ static timeMs_t transitionStartMs = 0;
 static uint16_t activeDelayMs = 0;
 static uint16_t activeTiltMs = 0;
 static int16_t  startTiltServoPwm[VTOL_TILT_SERVO_COUNT] = { 1500, 1500 };
+static float    transitionFromHoverWeight = 0.0f;
+static float    transitionToHoverWeight = 0.0f;
 
 static bool     motorTransitionActive = false;
 static timeMs_t motorTransitionStartMs = 0;
@@ -74,8 +76,8 @@ void vtolNotifyTransitionStart(uint8_t fromProfile, uint8_t toProfile, const int
 
     const bool isMcToFw = (fromProfile == VTOL_PROFILE_TRICOPTER && toProfile == VTOL_PROFILE_AIRPLANE);
 
-    // MC -> FW 전환 시 M3 꼬리 모터 정지 지연 타이머 시작 (틸트 딜레이와 독립 동작)
-    if (isMcToFw && vtolConfig()->mc2fw_motor_delay_ms > 0) {
+    // MC -> FW 전환 시 M3 꼬리 모터 정지 지연 타이머 시작 (ARMED 상태에서만, 지상 전환 후 스풀업 방지 - M-2)
+    if (isMcToFw && ARMING_FLAG(ARMED) && vtolConfig()->mc2fw_motor_delay_ms > 0) {
         motorTransitionStartMs = millis();
         activeMotorDelayMs = vtolConfig()->mc2fw_motor_delay_ms;
         activeMotorFadeMs = vtolTailConfig()->mc2fw_motor_fade_ms;
@@ -99,6 +101,8 @@ void vtolNotifyTransitionStart(uint8_t fromProfile, uint8_t toProfile, const int
     transitionStartMs = millis();
     activeDelayMs = delayMs;
     activeTiltMs = tiltMs;
+    transitionFromHoverWeight = (fromProfile == VTOL_PROFILE_TRICOPTER) ? 1.0f : 0.0f;
+    transitionToHoverWeight = (toProfile == VTOL_PROFILE_TRICOPTER) ? 1.0f : 0.0f;
     tiltTransitionActive = true;
 }
 
@@ -135,6 +139,26 @@ void vtolApplyTiltServoTransition(int16_t targetServos[])
 bool vtolIsTiltTransitionActive(void)
 {
     return tiltTransitionActive;
+}
+
+float vtolGetTransitionHoverWeight(void)
+{
+    if (!tiltTransitionActive) {
+        return (vtolGetActiveProfile() == VTOL_PROFILE_TRICOPTER) ? 1.0f : 0.0f;
+    }
+
+    const uint32_t elapsedMs = millis() - transitionStartMs;
+    const uint32_t totalMs = (uint32_t)activeDelayMs + (uint32_t)activeTiltMs;
+
+    if (elapsedMs >= totalMs) {
+        return transitionToHoverWeight;
+    }
+    if (elapsedMs < activeDelayMs || activeTiltMs == 0) {
+        return transitionFromHoverWeight;
+    }
+
+    const float progress = constrainf((float)(elapsedMs - activeDelayMs) / (float)activeTiltMs, 0.0f, 1.0f);
+    return transitionFromHoverWeight + (transitionToHoverWeight - transitionFromHoverWeight) * progress;
 }
 
 bool vtolIsMc2FwMotorDelayActive(void)

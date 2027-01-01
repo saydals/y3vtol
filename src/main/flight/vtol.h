@@ -85,6 +85,7 @@ static inline uint8_t vtolCanonicalFlightPidProfile(uint8_t pidProfileIndex)
 void vtolNotifyTransitionStart(uint8_t fromProfile, uint8_t toProfile, const int16_t currentServos[]);
 void vtolApplyTiltServoTransition(int16_t targetServos[]);
 bool vtolIsTiltTransitionActive(void);
+float vtolGetTransitionHoverWeight(void); // 1.0 = Tricopter hover, 0.0 = Airplane cruise
 bool vtolIsMc2FwMotorDelayActive(void);
 float vtolGetMc2FwTailGain(void);   // Hold 1.0 -> Fade smoothstep 1->0 -> 0
 bool vtolTailControlActive(void);   // Y3 트리콥터 모드에서 M3 독립 제어 사용 여부

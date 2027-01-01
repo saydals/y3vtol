@@ -546,6 +546,10 @@ void mixerResetDisarmedMotors(void)
     for (int i = 0; i < MAX_SUPPORTED_MOTORS; i++) {
         motor_disarmed[i] = mixerRuntime.disarmMotorOutput;
         if (i >= mixerRuntime.motorCount) {
+            // M-1: Avoid 1-frame disarm glitch on M3 while MC->FW motor hold is active in flight
+            if (ARMING_FLAG(ARMED) && i == (VTOL_MOTOR_COUNT - 1) && vtolIsMc2FwMotorDelayActive()) {
+                continue;
+            }
             motor[i] = mixerRuntime.disarmMotorOutput;
         }
     }

@@ -61,6 +61,8 @@
 #include "rx/rx.h"
 
 #include "sensors/battery.h"
+#include <string.h>
+
 #include "sensors/gyro.h"
 
 #include "mixer.h"
@@ -481,7 +483,8 @@ static void applyMixToMotors(float motorMix[MAX_SUPPORTED_MOTORS], motorMixer_t 
         && VTOL_MOTOR_COUNT <= MAX_SUPPORTED_MOTORS
         && vtolIsMc2FwMotorDelayActive()) {
         const float tailMix = scaledAxisPidPitch * 1.333333f;
-        float tailOutput = motorOutputMixSign * tailMix + throttle;
+        const float maxOut = vtolTailConfig()->tail_max / 100.0f;
+        float tailOutput = constrainf(motorOutputMixSign * tailMix + throttle, 0.0f, maxOut);
 #ifdef USE_THRUST_LINEARIZATION
         tailOutput = pidApplyThrustLinearization(tailOutput);
 #endif
@@ -702,11 +705,23 @@ FAST_CODE_NOINLINE void mixTable(timeUs_t currentTimeUs)
     const bool launchControlActive = isLaunchControlActive();
 
     motorMixer_t * activeMixer = &mixerRuntime.currentMixer[0];
+    motorMixer_t blendedMixer[MAX_SUPPORTED_MOTORS];
 #ifdef USE_LAUNCH_CONTROL
     if (launchControlActive && (currentPidProfile->launchControlMode == LAUNCH_CONTROL_MODE_PITCHONLY)) {
         activeMixer = &mixerRuntime.launchControlMixer[0];
     }
 #endif
+    // Y3 VTOL (F2A): Blend M1/M2 Roll (hover) and Yaw (cruise) authority with physical tilt angle
+    if (vtolIsTiltTransitionActive() && mixerRuntime.motorCount >= 2 && activeMixer == &mixerRuntime.currentMixer[0]) {
+        const float hoverWeight = vtolGetTransitionHoverWeight();
+        const float cruiseWeight = 1.0f - hoverWeight;
+        memcpy(blendedMixer, activeMixer, sizeof(blendedMixer));
+        blendedMixer[0].roll = -1.0f * hoverWeight;
+        blendedMixer[0].yaw  = -0.3f * cruiseWeight;
+        blendedMixer[1].roll =  1.0f * hoverWeight;
+        blendedMixer[1].yaw  =  0.3f * cruiseWeight;
+        activeMixer = blendedMixer;
+    }
 
     // Calculate and Limit the PID sum
     const float scaledAxisPidRoll =

@@ -887,6 +887,10 @@ const void *cmsMenuChange(displayPort_t *pDisplay, const void *ptr)
 
 void cmsMenuOpen(void)
 {
+    if (ARMING_FLAG(ARMED)) {
+        return;
+    }
+
     const CMS_Menu *startMenu;
     if (!cmsInMenu) {
         // New open

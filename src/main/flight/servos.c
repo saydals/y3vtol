@@ -46,6 +46,7 @@
 #include "fc/runtime_config.h"
 
 #include "flight/imu.h"
+#include "flight/failsafe.h"
 #include "flight/mixer.h"
 #include "flight/pid.h"
 #include "flight/servos.h"
@@ -160,10 +161,14 @@ static const servoMixer_t servoMixerFlyingWing[] = {
     { SERVO_THROTTLE,    INPUT_STABILIZED_THROTTLE, 100, 0, 0, 100, 0 },
 };
 
-// Y3 VTOL 트리콥터 기본 서보 믹서: Servo 1(0), Servo 2(1) 2개 틸트 서보가 Yaw 전담
+// Y3 VTOL 트리콥터 기본 서보 믹서: Servo 1(0), Servo 2(1) 틸트 서보(Yaw) + 조종면(Servo 3~6) 유지 (F3)
 static const servoMixer_t servoMixerTri[] = {
-    { 0, INPUT_STABILIZED_YAW,  100, 0, 0, 100, 0 },
-    { 1, INPUT_STABILIZED_YAW, -100, 0, 0, 100, 0 },
+    { 0, INPUT_STABILIZED_YAW,    100, 0, 0, 100, 0 },
+    { 1, INPUT_STABILIZED_YAW,   -100, 0, 0, 100, 0 },
+    { 2, INPUT_STABILIZED_ROLL,   100, 0, 0, 100, 0 },
+    { 3, INPUT_STABILIZED_PITCH,  100, 0, 0, 100, 0 },
+    { 4, INPUT_STABILIZED_ROLL,   100, 0, 0, 100, 0 },
+    { 5, INPUT_STABILIZED_YAW,    100, 0, 0, 100, 0 },
 };
 
 #if defined(USE_UNCOMMON_MIXERS)
@@ -562,8 +567,8 @@ static void updateReadyToArmWiggle(void)
     // 부팅 유예
     if (millis() < READY_TO_ARM_WIGGLE_BOOT_DELAY_MS) return;
 
-    // Armed → 즉시 중단
-    if (ARMING_FLAG(ARMED)) {
+    // Armed 또는 한 번이라도 무장된 적이 있으면(공중 disarm 후 활공 등) → 중단 (F10)
+    if (ARMING_FLAG(ARMED) || ARMING_FLAG(WAS_EVER_ARMED)) {
         wigglePhase = WIGGLE_PHASE_IDLE;
         return;
     }
@@ -634,8 +639,8 @@ void servoMixer(void)
     int16_t input[INPUT_SOURCE_COUNT]; // Range [-500:+500]
     static int16_t currentOutput[MAX_SERVO_RULES];
 
-    if (FLIGHT_MODE(PASSTHRU_MODE)) {
-        // Direct passthru from RX
+    if (FLIGHT_MODE(PASSTHRU_MODE) && isFixedWing() && !failsafeIsActive()) {
+        // Direct passthru from RX (fixed-wing only, disabled in failsafe - F6)
         input[INPUT_STABILIZED_ROLL] = rcCommand[ROLL];
         input[INPUT_STABILIZED_PITCH] = rcCommand[PITCH];
         input[INPUT_STABILIZED_YAW] = rcCommand[YAW];
@@ -703,7 +708,12 @@ void servoMixer(void)
                     currentOutput[i] = constrain(currentOutput[i] - currentServoMixer[i].speed, input[from], currentOutput[i]);
             }
 
-            servo[target] += servoDirection(target, from) * constrain(((int32_t)currentOutput[i] * currentServoMixer[i].rate) / 100, min, max);
+            int32_t ruleOutput = servoDirection(target, from) * constrain(((int32_t)currentOutput[i] * currentServoMixer[i].rate) / 100, min, max);
+            // Y3 VTOL (F2A): Scale tilt-servo yaw authority by hover weight during tilt transition
+            if (vtolIsTiltTransitionActive() && (target == 0 || target == 1) && from == INPUT_STABILIZED_YAW) {
+                ruleOutput = (int32_t)lrintf((float)ruleOutput * vtolGetTransitionHoverWeight());
+            }
+            servo[target] += ruleOutput;
         } else {
             currentOutput[i] = 0;
         }

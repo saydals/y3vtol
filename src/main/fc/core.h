@@ -72,6 +72,10 @@ void handleInflightCalibrationStickPosition(void);
 
 void resetArmingDisabled(void);
 
+#ifdef USE_RUNAWAY_TAKEOFF
+void runawayTakeoffDisableForFlight(void);
+#endif
+
 void disarm(flightLogDisarmReason_e reason);
 void tryArm(void);
 
