@@ -24,6 +24,7 @@
 #include "build/debug.h"
 #include "common/axis.h"
 #include "common/maths.h"
+#include "config/config.h"
 #include "config/feature.h"
 #include "drivers/time.h"
 #include "fc/runtime_config.h"
@@ -31,6 +32,7 @@
 #include "flight/mixer.h"
 #include "flight/pid.h"
 #include "flight/servos.h"
+#include "io/beeper.h"
 #include "pg/pg.h"
 #include "pg/pg_ids.h"
 #include "sensors/sensors.h"
@@ -96,6 +98,7 @@ static uint16_t activeMotorFadeMs = 0;
 static int      tailClampSign = 0;
 
 static bool     itermHandoverPending = false;
+static bool     levelTrimDirty = false;
 static float    savedIterm[XYZ_AXIS_COUNT] = { 0.0f, 0.0f, 0.0f };
 static float    limitTriPercent = 100.0f;
 static float    limitFwPercent = 100.0f;
@@ -470,12 +473,19 @@ bool vtolShouldForceAngleMode(void)
     return tiltTransitionActive || vtolIsMc2FwMotorDelayActive();
 }
 
-float vtolGetHoverPitchOffsetScale(void)
+void vtolMarkLevelTrimDirty(void)
 {
-    if (tiltTransitionActive) {
-        return 1.0f - currentAuthority.tau;
+    levelTrimDirty = true;
+}
+
+void vtolCommitLevelTrimOnDisarm(void)
+{
+    if (!levelTrimDirty || ARMING_FLAG(ARMED)) {
+        return;
     }
-    return vtolTailControlActive() ? 1.0f : 0.0f;
+    levelTrimDirty = false;
+    writeEEPROM();
+    beeper(BEEPER_ACC_CALIBRATION);
 }
 
 // Y3 트리콥터 모드 판정: 모터 3개(M1~M3)로 구성된 트리콥터 믹서

@@ -136,7 +136,8 @@ bool vtolIsMc2FwMotorDelayActive(void);
 float vtolGetMc2FwTailGain(void);   // Tilt/Hold 1.0 -> Fade smoothstep 1->0 -> 0
 float vtolGetMotorOutputLimitBlendPercent(void); // 전환 활성 시 블렌딩된 motor_output_limit(%), 비활성 시 -1.0f
 bool vtolShouldForceAngleMode(void);
-float vtolGetHoverPitchOffsetScale(void);
+void vtolMarkLevelTrimDirty(void);
+void vtolCommitLevelTrimOnDisarm(void);
 bool vtolTailControlActive(void);   // Y3 트리콥터 모드에서 M3 독립 제어 사용 여부
 float vtolTailAirGate(float throttle); // G_air(T)
 int vtolTailClampSign(void);        // M3 포화 방향 (-1 idle / 0 / +1 max)

@@ -465,6 +465,7 @@ void disarm(flightLogDisarmReason_e reason)
             statsOnDisarm();
         }
 #endif
+        vtolCommitLevelTrimOnDisarm();
 
         flipOverAfterCrashActive = false;
 

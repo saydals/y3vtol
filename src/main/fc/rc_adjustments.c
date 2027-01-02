@@ -60,6 +60,7 @@
 #include "pg/rx.h"
 
 #include "rx/rx.h"
+#include "sensors/acceleration.h"
 
 #include "rc_adjustments.h"
 
@@ -117,9 +118,9 @@ static const adjustmentConfig_t defaultAdjustmentConfigs[ADJUSTMENT_FUNCTION_COU
         .mode = ADJUSTMENT_MODE_STEP,
         .data = { .step = 1 }
     }, {
-        .adjustmentFunction = ADJUSTMENT_THROTTLE_EXPO,
+        .adjustmentFunction = ADJUSTMENT_LEVEL_ROLL,
         .mode = ADJUSTMENT_MODE_STEP,
-        .data = { .step = 1 }
+        .data = { .step = 5 } // 0.5도 단위 (0.1deg * 5)
     }, {
         .adjustmentFunction = ADJUSTMENT_PITCH_ROLL_RATE,
         .mode = ADJUSTMENT_MODE_STEP,
@@ -232,6 +233,10 @@ static const adjustmentConfig_t defaultAdjustmentConfigs[ADJUSTMENT_FUNCTION_COU
         .adjustmentFunction = ADJUSTMENT_PID_PROFILE,
         .mode = ADJUSTMENT_MODE_SELECT,
         .data = { .switchPositions = PID_PROFILE_COUNT }
+    }, {
+        .adjustmentFunction = ADJUSTMENT_LEVEL_PITCH,
+        .mode = ADJUSTMENT_MODE_STEP,
+        .data = { .step = 5 } // 0.5도 단위 (0.1deg * 5), wire 32 (구 마스터 승수 슬라이더 슬롯)
     }
 };
 
@@ -239,7 +244,7 @@ static const adjustmentConfig_t defaultAdjustmentConfigs[ADJUSTMENT_FUNCTION_COU
 static const char * const adjustmentLabels[] = {
     "RC RATE",
     "RC EXPO",
-    "THROTTLE EXPO",
+    "LEVEL ROLL",
     "ROLL RATE",
     "YAW RATE",
     "PITCH/ROLL P",
@@ -272,6 +277,7 @@ static const char * const adjustmentLabels[] = {
     "OSD PROFILE",
     "LED PROFILE",
     "PID PROFILE",
+    "LEVEL PITCH",
 };
 
 static int adjustmentRangeNameIndex = 0;
@@ -313,11 +319,25 @@ static int applyStepAdjustment(controlRateConfig_t *controlRateConfig, uint8_t a
         controlRateConfig->rcExpo[FD_PITCH] = newValue;
         blackboxLogInflightAdjustmentEvent(ADJUSTMENT_PITCH_RC_EXPO, newValue);
         break;
-    case ADJUSTMENT_THROTTLE_EXPO:
-        newValue = constrain((int)controlRateConfig->thrExpo8 + delta, 0, 100); // FIXME magic numbers repeated in cli.c
-        controlRateConfig->thrExpo8 = newValue;
-        initRcProcessing();
-        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_THROTTLE_EXPO, newValue);
+    case ADJUSTMENT_LEVEL_ROLL:
+#ifdef USE_ACC
+        newValue = constrain((int)accelerometerConfig()->accelerometerTrims.values.roll + delta, -300, 300);
+        accelerometerConfigMutable()->accelerometerTrims.values.roll = (int16_t)newValue;
+        vtolMarkLevelTrimDirty();
+        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_ROLL, newValue);
+#else
+        newValue = -1;
+#endif
+        break;
+    case ADJUSTMENT_LEVEL_PITCH:
+#ifdef USE_ACC
+        newValue = constrain((int)accelerometerConfig()->accelerometerTrims.values.pitch + delta, -300, 300);
+        accelerometerConfigMutable()->accelerometerTrims.values.pitch = (int16_t)newValue;
+        vtolMarkLevelTrimDirty();
+        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_PITCH, newValue);
+#else
+        newValue = -1;
+#endif
         break;
     case ADJUSTMENT_PITCH_ROLL_RATE:
     case ADJUSTMENT_PITCH_RATE:
@@ -481,11 +501,27 @@ static int applyAbsoluteAdjustment(controlRateConfig_t *controlRateConfig, adjus
         controlRateConfig->rcExpo[FD_PITCH] = newValue;
         blackboxLogInflightAdjustmentEvent(ADJUSTMENT_PITCH_RC_EXPO, newValue);
         break;
-    case ADJUSTMENT_THROTTLE_EXPO:
-        newValue = constrain(value, 0, 100); // FIXME magic numbers repeated in cli.c
-        controlRateConfig->thrExpo8 = newValue;
-        initRcProcessing();
-        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_THROTTLE_EXPO, newValue);
+    case ADJUSTMENT_LEVEL_ROLL:
+#ifdef USE_ACC
+        // Absolute(노브) 모드: 0~600 (중심 300 = 0.0도) -> -300~+300 (-30.0도~+30.0도)
+        newValue = constrain(value - 300, -300, 300);
+        accelerometerConfigMutable()->accelerometerTrims.values.roll = (int16_t)newValue;
+        vtolMarkLevelTrimDirty();
+        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_ROLL, newValue);
+#else
+        newValue = -1;
+#endif
+        break;
+    case ADJUSTMENT_LEVEL_PITCH:
+#ifdef USE_ACC
+        // Absolute(노브) 모드: 0~600 (중심 300 = 0.0도) -> -300~+300 (-30.0도~+30.0도)
+        newValue = constrain(value - 300, -300, 300);
+        accelerometerConfigMutable()->accelerometerTrims.values.pitch = (int16_t)newValue;
+        vtolMarkLevelTrimDirty();
+        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_PITCH, newValue);
+#else
+        newValue = -1;
+#endif
         break;
     case ADJUSTMENT_PITCH_ROLL_RATE:
     case ADJUSTMENT_PITCH_RATE:
