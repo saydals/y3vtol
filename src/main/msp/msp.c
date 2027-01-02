@@ -1501,18 +1501,6 @@ case MSP_NAME:
         }
         break;
 
-    case MSP_ADJUSTMENT_RANGES:
-        for (int i = 0; i < MAX_ADJUSTMENT_RANGE_COUNT; i++) {
-            const adjustmentRange_t *adjRange = adjustmentRanges(i);
-            sbufWriteU8(dst, 0); // was adjRange->adjustmentIndex
-            sbufWriteU8(dst, adjRange->auxChannelIndex);
-            sbufWriteU8(dst, adjRange->range.startStep);
-            sbufWriteU8(dst, adjRange->range.endStep);
-            sbufWriteU8(dst, adjRange->adjustmentConfig);
-            sbufWriteU8(dst, adjRange->auxSwitchChannelIndex);
-        }
-        break;
-
     case MSP_MOTOR_CONFIG:
         sbufWriteU16(dst, motorConfig()->minthrottle);
         sbufWriteU16(dst, motorConfig()->maxthrottle);
@@ -2398,6 +2386,29 @@ static mspResult_e mspFcProcessOutCommandWithArg(mspDescriptor_t srcDesc, int16_
 {
 
     switch (cmdMSP) {
+    case MSP_ADJUSTMENT_RANGES: {
+        // API 1.46: only clients requesting 10-byte records understand center/scale.
+        const bool extended = sbufBytesRemaining(src) == 1 && sbufReadU8(src) == 10;
+        const int recordSize = extended ? 10 : 6;
+        if (sbufBytesRemaining(dst) < MAX_ADJUSTMENT_RANGE_COUNT * recordSize) {
+            return MSP_RESULT_ERROR;
+        }
+        for (int i = 0; i < MAX_ADJUSTMENT_RANGE_COUNT; i++) {
+            const adjustmentRange_t *adjRange = adjustmentRanges(i);
+            sbufWriteU8(dst, 0); // was adjRange->adjustmentIndex
+            sbufWriteU8(dst, adjRange->auxChannelIndex);
+            sbufWriteU8(dst, adjRange->range.startStep);
+            sbufWriteU8(dst, adjRange->range.endStep);
+            sbufWriteU8(dst, adjRange->adjustmentConfig);
+            sbufWriteU8(dst, adjRange->auxSwitchChannelIndex);
+            if (extended) {
+                sbufWriteU16(dst, adjRange->adjustmentCenter);
+                sbufWriteU16(dst, adjRange->adjustmentScale);
+            }
+        }
+        break;
+    }
+
     case MSP_BOXNAMES:
         {
             const int page = sbufBytesRemaining(src) ? sbufReadU8(src) : 0;
@@ -2834,9 +2845,13 @@ static mspResult_e mspProcessInCommand(mspDescriptor_t srcDesc, int16_t cmdMSP, 
         break;
 
     case MSP_SET_ADJUSTMENT_RANGE:
+        if (dataSize != 7 && dataSize != 11) {
+            return MSP_RESULT_ERROR;
+        }
         i = sbufReadU8(src);
         if (i < MAX_ADJUSTMENT_RANGE_COUNT) {
             adjustmentRange_t *adjRange = adjustmentRangesMutable(i);
+            const uint8_t previousFunction = adjRange->adjustmentConfig;
             sbufReadU8(src); // was adjRange->adjustmentIndex
             adjRange->auxChannelIndex = sbufReadU8(src);
             adjRange->range.startStep = sbufReadU8(src);
@@ -2844,6 +2859,14 @@ static mspResult_e mspProcessInCommand(mspDescriptor_t srcDesc, int16_t cmdMSP, 
             adjRange->adjustmentConfig = sbufReadU8(src);
             adjRange->auxSwitchChannelIndex = sbufReadU8(src);
 
+            if (dataSize == 11) {
+                adjRange->adjustmentCenter = sbufReadU16(src);
+                adjRange->adjustmentScale = sbufReadU16(src);
+            } else if (previousFunction != adjRange->adjustmentConfig || !adjRange->adjustmentConfig) {
+                // Preserve CLI values on legacy edits, but never transfer them to a new function.
+                adjRange->adjustmentCenter = 0;
+                adjRange->adjustmentScale = 0;
+            }
             activeAdjustmentRangeReset();
         } else {
             return MSP_RESULT_ERROR;
