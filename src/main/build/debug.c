@@ -119,4 +119,5 @@ const char * const debugModeNames[DEBUG_COUNT] = {
     "EZLANDING",
     "AUTOPILOT_POSITION",
     "VTOL_TRANS",
+    "POS_HOLD",
 };

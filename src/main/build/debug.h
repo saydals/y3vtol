@@ -121,6 +121,7 @@ typedef enum {
     DEBUG_EZLANDING,
     DEBUG_AUTOPILOT_POSITION,
     DEBUG_VTOL_TRANS,
+    DEBUG_POS_HOLD,
     DEBUG_COUNT
 } debugType_e;
 

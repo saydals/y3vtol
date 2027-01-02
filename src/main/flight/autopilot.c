@@ -87,6 +87,8 @@ typedef struct autopilotState_s {
     bool sticksActive;
     float maxAngle;
     fpVector2_t pidSumBF;                       // pid output, updated on each GPS update, rotated to body frame
+    fpVector2_t debugDistanceCm;                // ENU position error (target - current) in cm
+    fpVector2_t debugVelFiltCmS;                // ENU craft velocity from GPS position derivative + PT1 in cm/s
     pt3Filter_t upsampleLpfBF[ANGLE_INDEX_COUNT];
     efPidAxis_t efAxis[EF_AXIS_COUNT];
 } autopilotState_t;
@@ -133,10 +135,18 @@ static inline float sanityCheckDistance(const float gpsGroundSpeedCmS)
 void autopilotZeroAngle(void)
 {
     ap.pidSumBF = (fpVector2_t){{ 0.0f, 0.0f }};
+    ap.debugDistanceCm = (fpVector2_t){{ 0.0f, 0.0f }};
+    ap.debugVelFiltCmS = (fpVector2_t){{ 0.0f, 0.0f }};
     for (unsigned i = 0; i < ANGLE_INDEX_COUNT; i++) {
         autopilotAngle[i] = 0.0f;
     }
     resetUpsampleFilters();
+    DEBUG_SET(DEBUG_POS_HOLD, 0, 0);
+    DEBUG_SET(DEBUG_POS_HOLD, 1, 0);
+    DEBUG_SET(DEBUG_POS_HOLD, 2, 0);
+    DEBUG_SET(DEBUG_POS_HOLD, 3, 0);
+    DEBUG_SET(DEBUG_POS_HOLD, 6, 0);
+    DEBUG_SET(DEBUG_POS_HOLD, 7, 0);
 }
 
 void resetPositionControl(const gpsLocation_t *initialTargetLocation, unsigned taskRateHz)
@@ -204,6 +214,7 @@ bool positionControl(void)
         fpVector2_t gpsDistance;
         GPS_distance2d(&gpsSol.llh, &ap.targetLocation, &gpsDistance);
         debugGpsDistance = gpsDistance;
+        ap.debugDistanceCm = gpsDistance;
         const float distanceNormCm = vector2Norm(&gpsDistance);
 
         // Sanity check to detect flyaway (e.g. bad or missing mag)
@@ -234,6 +245,8 @@ bool positionControl(void)
             efAxis->previousDistance = axisDistance;
             pt1FilterUpdateCutoff(&efAxis->velocityLpf, vaGain);
             const float velocityFiltered = pt1FilterApply(&efAxis->velocityLpf, velocity);
+            // axisDistance = target - current, so craft ENU velocity (+East/+North) is -velocityFiltered
+            ap.debugVelFiltCmS.v[efAxisIdx] = -velocityFiltered;
             float pidD = velocityFiltered * positionPidCoeffs.Kd;
 
             // A (filtered acceleration derived from filtered velocity)
@@ -311,6 +324,14 @@ bool positionControl(void)
         DEBUG_SET(DEBUG_AUTOPILOT_POSITION, 2, lrintf(debugPidSumEF.v[debugAxis] * 10.0f));
         DEBUG_SET(DEBUG_AUTOPILOT_POSITION, 3, lrintf(autopilotAngle[debugAxis] * 10.0f));
     }
+
+    DEBUG_SET(DEBUG_POS_HOLD, 0, (int16_t)constrain(lrintf(ap.debugDistanceCm.v[LON]), -32000, 32000));
+    DEBUG_SET(DEBUG_POS_HOLD, 1, (int16_t)constrain(lrintf(ap.debugDistanceCm.v[LAT]), -32000, 32000));
+    DEBUG_SET(DEBUG_POS_HOLD, 2, (int16_t)constrain(lrintf(ap.debugVelFiltCmS.v[LON]), -32000, 32000));
+    DEBUG_SET(DEBUG_POS_HOLD, 3, (int16_t)constrain(lrintf(ap.debugVelFiltCmS.v[LAT]), -32000, 32000));
+    DEBUG_SET(DEBUG_POS_HOLD, 6, (int16_t)constrain(lrintf(autopilotAngle[AI_ROLL] * 10.0f), -1800, 1800));
+    DEBUG_SET(DEBUG_POS_HOLD, 7, (int16_t)constrain(lrintf(autopilotAngle[AI_PITCH] * 10.0f), -1800, 1800));
+
     return true;
 }
 

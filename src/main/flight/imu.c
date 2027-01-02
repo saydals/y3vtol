@@ -746,6 +746,24 @@ void imuUpdateAttitude(timeUs_t currentTimeUs)
 
     DEBUG_SET(DEBUG_ATTITUDE, 0, attitude.values.roll);
     DEBUG_SET(DEBUG_ATTITUDE, 1, attitude.values.pitch);
+
+    if (debugMode == DEBUG_POS_HOLD) {
+        if (sensors(SENSOR_ACC) && acc.isAccelUpdatedAtLeastOnce && attitudeIsEstablished && acc.dev.acc_1G > 0) {
+            // rMat transforms Body Frame (X=Fwd, Y=Left, Z=Up) to Earth Frame NWU (X=North, Y=West, Z=Up).
+            // At rest in any tilt attitude, specific force rMat * accADC = (0, 0, +acc_1G), cancelling gravity in X/Y.
+            const float accScaleCmSS = 980.665f * acc.dev.acc_1G_rec;
+            const float ax = acc.accADC[X];
+            const float ay = acc.accADC[Y];
+            const float az = acc.accADC[Z];
+            const float accNorthCmSS = (rMat[0][0] * ax + rMat[0][1] * ay + rMat[0][2] * az) * accScaleCmSS;
+            const float accEastCmSS  = -(rMat[1][0] * ax + rMat[1][1] * ay + rMat[1][2] * az) * accScaleCmSS;
+            DEBUG_SET(DEBUG_POS_HOLD, 4, (int16_t)constrain(lrintf(accEastCmSS), -32000, 32000));
+            DEBUG_SET(DEBUG_POS_HOLD, 5, (int16_t)constrain(lrintf(accNorthCmSS), -32000, 32000));
+        } else {
+            DEBUG_SET(DEBUG_POS_HOLD, 4, 0);
+            DEBUG_SET(DEBUG_POS_HOLD, 5, 0);
+        }
+    }
 }
 #endif // USE_ACC
 
