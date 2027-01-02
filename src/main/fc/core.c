@@ -997,9 +997,11 @@ void processRxModes(timeUs_t currentTimeUs)
     }
 #endif
 
+    const bool vtolForceAngle = vtolShouldForceAngleMode();
     bool canUseHorizonMode = true;
     if ((IS_RC_MODE_ACTIVE(BOXANGLE)
         || failsafeIsActive()
+        || vtolForceAngle
 #ifdef USE_POSITION_HOLD
         || FLIGHT_MODE(POS_HOLD_MODE)
 #endif
@@ -1064,7 +1066,7 @@ void processRxModes(timeUs_t currentTimeUs)
     }
 #endif
 
-    if (IS_RC_MODE_ACTIVE(BOXPASSTHRU) && isFixedWing() && !failsafeIsActive()) {
+    if (IS_RC_MODE_ACTIVE(BOXPASSTHRU) && isFixedWing() && !failsafeIsActive() && !vtolForceAngle) {
         ENABLE_FLIGHT_MODE(PASSTHRU_MODE);
     } else {
         DISABLE_FLIGHT_MODE(PASSTHRU_MODE);

@@ -172,3 +172,4 @@ bool isFixedWing(void);
 
 float getMotorOutputLow(void);
 float getMotorOutputHigh(void);
+motorMixer_t mixerGetProfileMotorEntry(uint8_t vtolProfileIndex, uint8_t motorIndex);

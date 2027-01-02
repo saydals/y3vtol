@@ -120,6 +120,7 @@ typedef enum {
     DEBUG_MAG_TASK_RATE,
     DEBUG_EZLANDING,
     DEBUG_AUTOPILOT_POSITION,
+    DEBUG_VTOL_TRANS,
     DEBUG_COUNT
 } debugType_e;
 

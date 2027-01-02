@@ -913,6 +913,7 @@ void changePidProfile(uint8_t pidProfileIndex)
             runawayTakeoffDisableForFlight();
         }
 #endif
+        vtolCaptureHandoverState(prevPidProfile, pidProfileIndex);
 #ifdef USE_SERVOS
         vtolNotifyTransitionStart(prevVtolProfile, nextVtolProfile, servo);
 #endif
@@ -933,6 +934,7 @@ void changePidProfile(uint8_t pidProfileIndex)
     }
 
     pidInit(currentPidProfile);
+    vtolRestoreItermHandover();
     initEscEndpoints();
     mixerInitProfile();
 

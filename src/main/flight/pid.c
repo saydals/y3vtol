@@ -412,10 +412,12 @@ pidLevel(int axis, const pidProfile_t *pidProfile,
   }
 #endif
 #ifdef USE_SERVOS
-  // Y3 VTOL: 트리콥터 목표 피치 수평 기준 오프셋 (0.1deg 단위)
-  if (axis == FD_PITCH && vtolTailControlActive() &&
-      !FLIGHT_MODE(GPS_RESCUE_MODE | POS_HOLD_MODE)) {
-    angleTarget += vtolTailConfig()->level_pitch * 0.1f;
+  // Y3 VTOL: 트리콥터 및 전환 중 목표 피치 수평 기준 오프셋 (0.1deg 단위, 전환 시 각도에 따라 1->0 연속 감쇠)
+  if (axis == FD_PITCH && !FLIGHT_MODE(GPS_RESCUE_MODE | POS_HOLD_MODE)) {
+    const float pitchOffsetScale = vtolGetHoverPitchOffsetScale();
+    if (pitchOffsetScale > 0.0f) {
+      angleTarget += (vtolTailConfig()->level_pitch * 0.1f) * pitchOffsetScale;
+    }
   }
 #endif
   const float currentAngle = (attitude.raw[axis] - angleTrim->raw[axis]) /

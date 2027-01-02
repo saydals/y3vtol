@@ -161,7 +161,8 @@
 #define PG_VTOL_CONFIG              560
 #define PG_POSHOLD_CONFIG           561
 #define PG_VTOL_TAIL_CONFIG         562
-#define PG_BETAFLIGHT_END           562
+#define PG_VTOL_TRANS_CONFIG        563
+#define PG_BETAFLIGHT_END           563
 
 
 // OSD configuration (subject to change)

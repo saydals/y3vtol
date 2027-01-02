@@ -59,6 +59,48 @@ typedef struct vtolTailConfig_s {
 
 PG_DECLARE(vtolTailConfig_t, vtolTailConfig);
 
+// Y3 VTOL 양방향 모드 전환 제어 세부 옵션 (신규 PG_VTOL_TRANS_CONFIG: 기존 EEPROM 설정 보존)
+typedef struct vtolTransConfig_s {
+    uint8_t  mc2fw_roll_gain;       // MC->FW 전환 중간(45도) M1/M2 롤 제어 비례값 (%, 0..200, 기본 100)
+    uint8_t  mc2fw_yaw_motor_gain;  // MC->FW 전환 중간(45도) M1/M2 차동추력 요 비례값 (%, 0..200, 기본 100)
+    uint8_t  mc2fw_yaw_servo_gain;  // MC->FW 전환 중간(45도) S1/S2 틸트서보 요 비례값 (%, 0..200, 기본 100)
+    uint8_t  fw2mc_roll_gain;       // FW->MC 전환 중간(45도) M1/M2 롤 제어 비례값 (%, 0..200, 기본 100)
+    uint8_t  fw2mc_yaw_motor_gain;  // FW->MC 전환 중간(45도) M1/M2 차동추력 요 비례값 (%, 0..200, 기본 100)
+    uint8_t  fw2mc_yaw_servo_gain;  // FW->MC 전환 중간(45도) S1/S2 틸트서보 요 비례값 (%, 0..200, 기본 100)
+    uint8_t  mc2fw_pitch_gain;      // MC->FW 전환 중 모터(M1/M2 Stab Pitch + M3) 피치 제어 비례값 (%, 0..200, 기본 100)
+    uint8_t  mc2fw_lift_comp;       // MC->FW 전환 중 수직 양력 저하 자동 쓰로틀 보정 (%, 0..100, 기본 0)
+    uint16_t fw2mc_min_throttle;    // FW->MC 전환 중 활공 급하강 방지 최소 쓰로틀 하한 (us, 1000..2000, 기본 1000=비활성)
+    uint8_t  trans_iterm_carry;     // 모드 전환 순간 PID I-term 인계 비율 (%, 0..100, 기본 100)
+    uint8_t  trans_force_angle;     // 전환 및 M3 홀드 구간 동안 ANGLE 모드 강제 (0=OFF, 1=ON, 기본 ON)
+} vtolTransConfig_t;
+
+PG_DECLARE(vtolTransConfig_t, vtolTransConfig);
+
+typedef enum {
+    VTOL_TRANS_IDLE = 0,
+    VTOL_TRANS_PREP = 1,
+    VTOL_TRANS_TILT = 2,
+} vtolTransPhase_e;
+
+typedef struct vtolTransAuthority_s {
+    float theta;               // 추정 틸트각 (rad, 0 = 트리콥터 수직, pi/2 = 비행기 전방)
+    float tau;                 // 정규화 각도 비율 (0.0 = 호버, 1.0 = 비행기)
+    float c;                   // cos(theta)
+    float s;                   // sin(theta)
+    float wRollMotor;          // M1/M2 롤 가중치: cos(theta) * K(roll_gain)
+    float wPitchMotor;         // M1/M2 Stab Pitch 가중치: cos(theta) * K_pitch
+    float wYawMotor;           // M1/M2 요 가중치: sin(theta) * K(yaw_motor_gain)
+    float wYawServo;           // S1/S2 요 가중치: cos(theta) * K(yaw_servo_gain)
+    float wTiltPitchServo;     // S1/S2 전후진 보완(RC Pitch 등) 가중치: cos(theta)
+    float wTailPitchGain;      // M3 피치 PID 게인 배율 (MC->FW 중반~홀드: mc2fw_pitch_gain 반영)
+    float wTailFw2Mc;          // FW->MC M3 진입 가중치: 1 - sin(theta)
+    float throttleScale;       // MC->FW 쓰로틀 보정 배율 (>= 1.0)
+    float throttleFloor;       // FW->MC 정규화 최소 쓰로틀 하한 (0.0..1.0)
+    bool  mc2fw;               // 현재 전환 방향 (true = 트리->비행기)
+    bool  active;              // 틸트 전환 진행 중 여부
+    vtolTransPhase_e phase;
+} vtolTransAuthority_t;
+
 extern uint8_t currentVtolProfileIndex;
 
 static inline uint8_t vtolGetActiveProfile(void)
@@ -83,11 +125,18 @@ static inline uint8_t vtolCanonicalFlightPidProfile(uint8_t pidProfileIndex)
 }
 
 void vtolNotifyTransitionStart(uint8_t fromProfile, uint8_t toProfile, const int16_t currentServos[]);
+void vtolCaptureHandoverState(uint8_t prevPidProfileIndex, uint8_t nextPidProfileIndex);
+void vtolRestoreItermHandover(void);
+void vtolUpdateTransition(void);
+const vtolTransAuthority_t *vtolGetTransitionAuthority(void);
 void vtolApplyTiltServoTransition(int16_t targetServos[]);
 bool vtolIsTiltTransitionActive(void);
 float vtolGetTransitionHoverWeight(void); // 1.0 = Tricopter hover, 0.0 = Airplane cruise
 bool vtolIsMc2FwMotorDelayActive(void);
-float vtolGetMc2FwTailGain(void);   // Hold 1.0 -> Fade smoothstep 1->0 -> 0
+float vtolGetMc2FwTailGain(void);   // Tilt/Hold 1.0 -> Fade smoothstep 1->0 -> 0
+float vtolGetMotorOutputLimitBlendPercent(void); // 전환 활성 시 블렌딩된 motor_output_limit(%), 비활성 시 -1.0f
+bool vtolShouldForceAngleMode(void);
+float vtolGetHoverPitchOffsetScale(void);
 bool vtolTailControlActive(void);   // Y3 트리콥터 모드에서 M3 독립 제어 사용 여부
 float vtolTailAirGate(float throttle); // G_air(T)
 int vtolTailClampSign(void);        // M3 포화 방향 (-1 idle / 0 / +1 max)

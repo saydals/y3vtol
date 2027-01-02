@@ -33,6 +33,7 @@ typedef struct mixerRuntime_s {
     bool feature3dEnabled;
     float motorOutputLow;
     float motorOutputHigh;
+    float motorOutputHighUnlimited;
     float disarmMotorOutput;
     float deadbandMotor3dHigh;
     float deadbandMotor3dLow;

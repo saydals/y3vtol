@@ -187,6 +187,8 @@ void servosFilterInit(void);
 void servoMixer(void);
 uint8_t getActiveServoRuleCount(void);
 const servoMixer_t *getCurrentServoMixer(void);
+int16_t servoGetProfileMiddleOrForward(uint8_t vtolProfileIdx, uint8_t servoIndex);
+float servoEvalProfileDeflectionPwm(uint8_t vtolProfileIdx, uint8_t targetServo, float yawWeight, float otherWeight);
 // tricopter specific
 void servosTricopterInit(void);
 void servosTricopterMixer(void);

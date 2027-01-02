@@ -117,6 +117,7 @@ int16_t servo[MAX_SUPPORTED_SERVOS];
 
 static uint8_t servoRuleCount = 0;
 static servoMixer_t currentServoMixer[MAX_SERVO_RULES];
+static int16_t lastServoInput[INPUT_SOURCE_COUNT];
 static int useServo;
 
 // ============================================================
@@ -257,6 +258,81 @@ int16_t determineServoMiddleOrForwardFromChannel(servoIndex_e servoIndex)
     }
 
     return servoParams(servoIndex)->middle;
+}
+
+int16_t servoGetProfileMiddleOrForward(uint8_t vtolProfileIdx, uint8_t servoIndex)
+{
+    if (vtolProfileIdx >= VTOL_PROFILE_COUNT || servoIndex >= MAX_SUPPORTED_SERVOS) {
+        return DEFAULT_SERVO_MIDDLE;
+    }
+    const servoParam_t *conf = &servoProfiles(vtolProfileIdx)->servoConf[servoIndex];
+    const uint8_t channelToForwardFrom = (uint8_t)conf->forwardFromChannel;
+    if (channelToForwardFrom != CHANNEL_FORWARDING_DISABLED && channelToForwardFrom < rxRuntimeState.channelCount) {
+        return scaleRangef(constrainf(rcData[channelToForwardFrom], PWM_RANGE_MIN, PWM_RANGE_MAX), PWM_RANGE_MIN, PWM_RANGE_MAX, conf->min, conf->max);
+    }
+    return conf->middle;
+}
+
+float servoEvalProfileDeflectionPwm(uint8_t vtolProfileIdx, uint8_t targetServo, float yawWeight, float otherWeight)
+{
+    if (vtolProfileIdx >= VTOL_PROFILE_COUNT || targetServo >= MAX_SUPPORTED_SERVOS) {
+        return 0.0f;
+    }
+
+    const uint8_t mode = mixerConfigs(vtolProfileIdx)->mixerMode;
+    const servoMixer_t *rules = NULL;
+    uint8_t ruleCount = 0;
+    const servoMixer_t *custom = &customServoMixerProfiles(vtolProfileIdx)->rules[0];
+
+    if (mode == MIXER_CUSTOM_AIRPLANE || mode == MIXER_CUSTOM_TRI
+        || ((mode == MIXER_AIRPLANE || mode == MIXER_TRI) && custom[0].rate != 0)) {
+        rules = custom;
+        while (ruleCount < MAX_SERVO_RULES && custom[ruleCount].rate != 0) {
+            ruleCount++;
+        }
+    } else if (mode < ARRAYLEN(servoMixers) && servoMixers[mode].rule) {
+        rules = servoMixers[mode].rule;
+        ruleCount = servoMixers[mode].servoRuleCount;
+    }
+
+    if (!rules || ruleCount == 0) {
+        return 0.0f;
+    }
+
+    const servoParam_t *conf = &servoProfiles(vtolProfileIdx)->servoConf[targetServo];
+    if ((uint8_t)conf->forwardFromChannel != CHANNEL_FORWARDING_DISABLED) {
+        return 0.0f;
+    }
+
+    float rawSum = 0.0f;
+    for (uint8_t i = 0; i < ruleCount; i++) {
+        if (rules[i].targetChannel != targetServo || rules[i].inputSource >= INPUT_SOURCE_COUNT || rules[i].inputSource == INPUT_RESERVED_14) {
+            continue;
+        }
+        if (rules[i].box != 0 && !IS_RC_MODE_ACTIVE(BOXSERVO1 + rules[i].box - 1)) {
+            continue;
+        }
+
+        const uint8_t from = rules[i].inputSource;
+        const int16_t SERVO_MIXER_FULL_RANGE = 1000;
+        const int16_t ruleMin = rules[i].min * SERVO_MIXER_FULL_RANGE / 100 - SERVO_MIXER_FULL_RANGE / 2;
+        const int16_t ruleMax = rules[i].max * SERVO_MIXER_FULL_RANGE / 100 - SERVO_MIXER_FULL_RANGE / 2;
+        const int32_t dir = (conf->reversedSources & (1U << from)) ? -1 : 1;
+        const int32_t clipped = constrain(((int32_t)lastServoInput[from] * rules[i].rate) / 100, ruleMin, ruleMax);
+        const float weight = (from == INPUT_STABILIZED_YAW) ? yawWeight : otherWeight;
+        rawSum += (float)(dir * clipped) * weight;
+    }
+
+    rawSum = (rawSum * (float)conf->rate) * 0.01f;
+
+    const float rangeDown = (float)(conf->middle - conf->min);
+    const float rangeUp   = (float)(conf->max - conf->middle);
+    if (rawSum < 0.0f) {
+        return rawSum * rangeDown / 500.0f;
+    } else if (rawSum > 0.0f) {
+        return rawSum * rangeUp / 500.0f;
+    }
+    return 0.0f;
 }
 
 /**
@@ -682,6 +758,8 @@ void servoMixer(void)
     // 엘리베이터 위글: GPS Fix 만족 시 PITCH에도 오프셋 주입
     input[INPUT_STABILIZED_PITCH] += getReadyToArmWiggleElevatorOffset();
 
+    memcpy(lastServoInput, input, sizeof(lastServoInput));
+
     for (int i = 0; i < MAX_SUPPORTED_SERVOS; i++) {
         servo[i] = 0;
     }
@@ -709,10 +787,6 @@ void servoMixer(void)
             }
 
             int32_t ruleOutput = servoDirection(target, from) * constrain(((int32_t)currentOutput[i] * currentServoMixer[i].rate) / 100, min, max);
-            // Y3 VTOL (F2A): Scale tilt-servo yaw authority by hover weight during tilt transition
-            if (vtolIsTiltTransitionActive() && (target == 0 || target == 1) && from == INPUT_STABILIZED_YAW) {
-                ruleOutput = (int32_t)lrintf((float)ruleOutput * vtolGetTransitionHoverWeight());
-            }
             servo[target] += ruleOutput;
         } else {
             currentOutput[i] = 0;
@@ -801,10 +875,19 @@ static void filterServos(void)
     uint32_t startTime = micros();
 #endif
     if (servoConfig()->servo_lowpass_freq) {
+        const bool transActive = vtolIsTiltTransitionActive();
         for (int servoIdx = 0; servoIdx < MAX_SUPPORTED_SERVOS; servoIdx++) {
             servo[servoIdx] = lrintf(biquadFilterApply(&servoFilter[servoIdx], (float)servo[servoIdx]));
-            // Sanity check
-            servo[servoIdx] = constrain(servo[servoIdx], servoParams(servoIdx)->min, servoParams(servoIdx)->max);
+            // Sanity check (전환 중에는 두 프로파일 합집합 범위로 제한하여 틸트 클리핑 방지)
+            int16_t minLim = servoParams(servoIdx)->min;
+            int16_t maxLim = servoParams(servoIdx)->max;
+            if (transActive) {
+                minLim = MIN(servoProfiles(VTOL_PROFILE_TRICOPTER)->servoConf[servoIdx].min,
+                             servoProfiles(VTOL_PROFILE_AIRPLANE)->servoConf[servoIdx].min);
+                maxLim = MAX(servoProfiles(VTOL_PROFILE_TRICOPTER)->servoConf[servoIdx].max,
+                             servoProfiles(VTOL_PROFILE_AIRPLANE)->servoConf[servoIdx].max);
+            }
+            servo[servoIdx] = constrain(servo[servoIdx], minLim, maxLim);
         }
     }
 #if defined(MIXER_DEBUG)

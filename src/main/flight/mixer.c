@@ -245,6 +245,13 @@ static void calculateThrottleAndCurrentMotorEndpoints(timeUs_t currentTimeUs)
         }
 #endif
 
+        float effectiveMotorOutputHigh = mixerRuntime.motorOutputHigh;
+        const float blendedLimitPercent = vtolGetMotorOutputLimitBlendPercent();
+        if (blendedLimitPercent >= 0.0f && mixerRuntime.motorOutputHighUnlimited > mixerRuntime.motorOutputLow) {
+            effectiveMotorOutputHigh = mixerRuntime.motorOutputLow
+                + (mixerRuntime.motorOutputHighUnlimited - mixerRuntime.motorOutputLow) * (blendedLimitPercent * 0.01f);
+        }
+
 #if defined(USE_BATTERY_VOLTAGE_SAG_COMPENSATION)
         float motorRangeAttenuationFactor = 0;
         // reduce motorRangeMax when battery is full
@@ -256,11 +263,11 @@ static void calculateThrottleAndCurrentMotorEndpoints(timeUs_t currentTimeUs)
             DEBUG_SET(DEBUG_BATTERY, 2, lrintf(batteryGoodness * 100));
             DEBUG_SET(DEBUG_BATTERY, 3, lrintf(motorRangeAttenuationFactor * 1000));
         }
-        motorRangeMax = isFlipOverAfterCrashActive() ? mixerRuntime.motorOutputHigh : mixerRuntime.motorOutputHigh - motorRangeAttenuationFactor * (mixerRuntime.motorOutputHigh - mixerRuntime.motorOutputLow);
+        motorRangeMax = isFlipOverAfterCrashActive() ? effectiveMotorOutputHigh : effectiveMotorOutputHigh - motorRangeAttenuationFactor * (effectiveMotorOutputHigh - mixerRuntime.motorOutputLow);
 #else
-        motorRangeMax = mixerRuntime.motorOutputHigh;
+        motorRangeMax = effectiveMotorOutputHigh;
 #endif
-        motorRangeMin = mixerRuntime.motorOutputLow + motorRangeMinIncrease * (mixerRuntime.motorOutputHigh - mixerRuntime.motorOutputLow);
+        motorRangeMin = mixerRuntime.motorOutputLow + motorRangeMinIncrease * (effectiveMotorOutputHigh - mixerRuntime.motorOutputLow);
         motorOutputMin = motorRangeMin;
         motorOutputRange = motorRangeMax - motorRangeMin;
         motorOutputMixSign = 1;
@@ -443,16 +450,23 @@ static void applyMixToMotors(float motorMix[MAX_SUPPORTED_MOTORS], motorMixer_t 
         motor[i] = mixerRuntime.disarmMotorOutput;
     }
 
-    // Y3 VTOL: 트리콥터 모드 M3 독립 호버 제어 (설계서 §4.2)
-    //   m3 = tail_ff/100 * T + G_air(T) * pidPitch  ->  [idle, max] clamp
-    //   K_h*dx 항은 F3 범위(현재 0). 일반 mmix 정규화와 분리되어 M1/M2 포화에 영향 주지 않음.
+    const vtolTransAuthority_t *vtolAuth = vtolGetTransitionAuthority();
+
+    // Y3 VTOL: 트리콥터 모드 및 전환/M3 홀드 구간 통합 M3 독립 제어
+    //   m3 = tail_ff/100 * T * cos(theta) + G_air(T) * pidPitch * gain -> [idle, max] clamp
     if (tailControl) {
         const float gAir = vtolTailAirGate(throttle);
         const float ff = vtolTailConfig()->tail_ff / 100.0f;
         const float idle = MIN(vtolTailConfig()->tail_idle, vtolTailConfig()->tail_max) / 100.0f;
         const float maxOut = vtolTailConfig()->tail_max / 100.0f;
-        const float unclamped = ff * throttle + gAir * motorOutputMixSign * scaledAxisPidPitch * 1.333333f;
-        const float m3 = constrainf(unclamped, idle, maxOut);
+        const float unclamped = ff * throttle * vtolAuth->c
+            + gAir * motorOutputMixSign * scaledAxisPidPitch * 1.333333f * vtolAuth->wTailPitchGain;
+        const float m3Hover = constrainf(unclamped, idle, maxOut);
+        float m3 = m3Hover;
+        // FW -> MC 전환 중에는 idle에서 시작해 (1 - sin(theta)) 비율로 부드럽게 진입
+        if (vtolAuth->active && !vtolAuth->mc2fw) {
+            m3 = idle + (m3Hover - idle) * vtolAuth->wTailFw2Mc;
+        }
 
         // 양방향 anti-windup 용: 포화 방향 전달 (PID I-term 적분 방향 제한)
         vtolTailSetClampSign((ARMING_FLAG(ARMED) && gAir > 0.0f) ? ((unclamped > maxOut) ? 1 : ((unclamped < idle) ? -1 : 0)) : 0);
@@ -477,19 +491,20 @@ static void applyMixToMotors(float motorMix[MAX_SUPPORTED_MOTORS], motorMixer_t 
         vtolTailSetClampSign(0);
     }
 
-    // Y3 VTOL: 트리콥터 -> 비행기 전환 시 설정된 지연 시간 동안 M3 꼬리 모터 피치 안정화 유지 후 정지
+    // Y3 VTOL: 트리콥터 -> 비행기 전환(틸트 중 + 틸트 완료 후 Hold/Fade) 동안 호버와 동일한 M3 공식으로 연속 제어 후 감쇠 정지
     if (ARMING_FLAG(ARMED)
         && mixerRuntime.motorCount < VTOL_MOTOR_COUNT
         && VTOL_MOTOR_COUNT <= MAX_SUPPORTED_MOTORS
         && vtolIsMc2FwMotorDelayActive()) {
-        const float tailMix = scaledAxisPidPitch * 1.333333f;
+        const float gAir = vtolTailAirGate(throttle);
+        const float ff = vtolTailConfig()->tail_ff / 100.0f;
+        const float idle = MIN(vtolTailConfig()->tail_idle, vtolTailConfig()->tail_max) / 100.0f;
         const float maxOut = vtolTailConfig()->tail_max / 100.0f;
-        float tailOutput = constrainf(motorOutputMixSign * tailMix + throttle, 0.0f, maxOut);
-#ifdef USE_THRUST_LINEARIZATION
-        tailOutput = pidApplyThrustLinearization(tailOutput);
-#endif
-        tailOutput = motorOutputMin + motorOutputRange * tailOutput;
-        // Fade: (출력 - motorOutputMin)에 gain 적용 (fade=0이면 Hold 동안 1.0, 종료 시 비활성 = 기존 동작)
+        const float unclamped = ff * throttle * vtolAuth->c
+            + gAir * motorOutputMixSign * scaledAxisPidPitch * 1.333333f * vtolAuth->wTailPitchGain;
+        const float m3 = constrainf(unclamped, idle, maxOut);
+        float tailOutput = motorOutputMin + motorOutputRange * m3;
+        // Fade: (출력 - motorOutputMin)에 gain 적용 (틸트/Hold 동안 1.0, Fade 동안 smoothstep 1->0)
         tailOutput = motorOutputMin + (tailOutput - motorOutputMin) * vtolGetMc2FwTailGain();
         if (failsafeIsActive()) {
 #ifdef USE_DSHOT
@@ -702,6 +717,9 @@ FAST_CODE_NOINLINE void mixTable(timeUs_t currentTimeUs)
         return;
     }
 
+    vtolUpdateTransition();
+    const vtolTransAuthority_t *vtolAuth = vtolGetTransitionAuthority();
+
     const bool launchControlActive = isLaunchControlActive();
 
     motorMixer_t * activeMixer = &mixerRuntime.currentMixer[0];
@@ -711,15 +729,23 @@ FAST_CODE_NOINLINE void mixTable(timeUs_t currentTimeUs)
         activeMixer = &mixerRuntime.launchControlMixer[0];
     }
 #endif
-    // Y3 VTOL (F2A): Blend M1/M2 Roll (hover) and Yaw (cruise) authority with physical tilt angle
-    if (vtolIsTiltTransitionActive() && mixerRuntime.motorCount >= 2 && activeMixer == &mixerRuntime.currentMixer[0]) {
-        const float hoverWeight = vtolGetTransitionHoverWeight();
-        const float cruiseWeight = 1.0f - hoverWeight;
+    // Y3 VTOL: 실제 프로파일 mmix를 읽어 각도(cos/sin) 및 중간 게인 곡선에 따라 M1/M2 Roll, Stab Pitch, Yaw 연속 블렌딩
+    if (vtolAuth->active && mixerRuntime.motorCount >= 2 && activeMixer == &mixerRuntime.currentMixer[0]) {
         memcpy(blendedMixer, activeMixer, sizeof(blendedMixer));
-        blendedMixer[0].roll = -1.0f * hoverWeight;
-        blendedMixer[0].yaw  = -0.3f * cruiseWeight;
-        blendedMixer[1].roll =  1.0f * hoverWeight;
-        blendedMixer[1].yaw  =  0.3f * cruiseWeight;
+        const bool activeYawRev = mixerConfig()->yaw_motors_reversed;
+        const float triYawSign = (mixerConfigs(VTOL_PROFILE_TRICOPTER)->yaw_motors_reversed == activeYawRev) ? 1.0f : -1.0f;
+        const float fwYawSign  = (mixerConfigs(VTOL_PROFILE_AIRPLANE)->yaw_motors_reversed  == activeYawRev) ? 1.0f : -1.0f;
+
+        for (uint8_t i = 0; i < 2; i++) {
+            const motorMixer_t triMix = mixerGetProfileMotorEntry(VTOL_PROFILE_TRICOPTER, i);
+            const motorMixer_t fwMix  = mixerGetProfileMotorEntry(VTOL_PROFILE_AIRPLANE, i);
+
+            blendedMixer[i].throttle = (1.0f - vtolAuth->tau) * triMix.throttle + vtolAuth->tau * fwMix.throttle;
+            blendedMixer[i].roll  = triMix.roll  * vtolAuth->wRollMotor  + fwMix.roll  * vtolAuth->s;
+            blendedMixer[i].pitch = triMix.pitch * vtolAuth->wPitchMotor + fwMix.pitch * vtolAuth->s;
+            blendedMixer[i].yaw   = (fwMix.yaw * fwYawSign) * vtolAuth->wYawMotor
+                                  + (triMix.yaw * triYawSign) * vtolAuth->c;
+        }
         activeMixer = blendedMixer;
     }
 
@@ -755,6 +781,14 @@ FAST_CODE_NOINLINE void mixTable(timeUs_t currentTimeUs)
 
     // and for TPA
     pidUpdateTpaFactor(throttle);
+
+    // Y3 VTOL: 전환 중 수직 양력 저하 쓰로틀 보정(MC->FW) 및 최소 쓰로틀 하한(FW->MC)
+    if (vtolAuth->active) {
+        throttle = constrainf(throttle * vtolAuth->throttleScale, 0.0f, 1.0f);
+        if (vtolAuth->throttleFloor > 0.0f) {
+            throttle = MAX(throttle, vtolAuth->throttleFloor);
+        }
+    }
 
 #ifdef USE_DYN_LPF
     // keep the changes to dynamic lowpass clean, without unnecessary dynamic changes

@@ -364,6 +364,12 @@ void initEscEndpoints(void)
         motorOutputLimit = currentPidProfile->motor_output_limit / 100.0f;
     }
     motorInitEndpoints(motorConfig(), motorOutputLimit, &mixerRuntime.motorOutputLow, &mixerRuntime.motorOutputHigh, &mixerRuntime.disarmMotorOutput, &mixerRuntime.deadbandMotor3dHigh, &mixerRuntime.deadbandMotor3dLow);
+
+    float dummyLow = 0.0f;
+    float dummyDisarm = 0.0f;
+    float dummy3dHigh = 0.0f;
+    float dummy3dLow = 0.0f;
+    motorInitEndpoints(motorConfig(), 1.0f, &dummyLow, &mixerRuntime.motorOutputHighUnlimited, &dummyDisarm, &dummy3dHigh, &dummy3dLow);
 }
 
 // Initialize pidProfile related mixer settings
@@ -517,6 +523,31 @@ static void mixerConfigureOutput(void)
     mixerResetDisarmedMotors();
 }
 #endif // USE_QUAD_MIXER_ONLY
+
+motorMixer_t mixerGetProfileMotorEntry(uint8_t vtolProfileIndex, uint8_t motorIndex)
+{
+    const motorMixer_t zeroEntry = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (vtolProfileIndex >= VTOL_PROFILE_COUNT || motorIndex >= MAX_SUPPORTED_MOTORS) {
+        return zeroEntry;
+    }
+
+#ifndef USE_QUAD_MIXER_ONLY
+    const uint8_t mode = mixerConfigs(vtolProfileIndex)->mixerMode;
+    const motorMixer_t *custom = &customMotorMixerProfiles(vtolProfileIndex)->motors[0];
+    if (mode == MIXER_CUSTOM || mode == MIXER_CUSTOM_TRI || mode == MIXER_CUSTOM_AIRPLANE
+        || ((mode == MIXER_AIRPLANE || mode == MIXER_TRI) && custom[0].throttle != 0.0f)) {
+        if (custom[motorIndex].throttle != 0.0f) {
+            return custom[motorIndex];
+        }
+        return zeroEntry;
+    }
+
+    if (mixers[mode].motor && motorIndex < mixers[mode].motorCount) {
+        return mixers[mode].motor[motorIndex];
+    }
+#endif
+    return zeroEntry;
+}
 
 void mixerInit(mixerMode_e mixerMode)
 {
