@@ -54,7 +54,7 @@ typedef struct vtolTailConfig_s {
     uint8_t  tail_ff;             // M3 쓰로틀 피드포워드 K_ff (%)
     uint8_t  tail_idle;           // 호버 중 M3 최소 아이들 (%)
     uint8_t  tail_max;            // M3 최대 출력 상한 (%)
-    int16_t  level_pitch;         // 트리콥터 목표 피치 수평 기준 오프셋 (0.1deg 단위)
+    int16_t  level_pitch;         // [미사용/예약] 기존 EEPROM 레이아웃 보존용 (ADJUSTMENT_LEVEL_PITCH로 대체)
 } vtolTailConfig_t;
 
 PG_DECLARE(vtolTailConfig_t, vtolTailConfig);
@@ -72,6 +72,7 @@ typedef struct vtolTransConfig_s {
     uint16_t fw2mc_min_throttle;    // FW->MC 전환 중 활공 급하강 방지 최소 쓰로틀 하한 (us, 1000..2000, 기본 1000=비활성)
     uint8_t  trans_iterm_carry;     // 모드 전환 순간 PID I-term 인계 비율 (%, 0..100, 기본 100)
     uint8_t  trans_force_angle;     // 전환 및 M3 홀드 구간 동안 ANGLE 모드 강제 (0=OFF, 1=ON, 기본 ON)
+    uint8_t  tri_force_angle;       // 트리콥터 프로파일에서 상시 ANGLE 강제, 타 모드 스위치 무시 (0=OFF, 1=ON, 기본 ON)
 } vtolTransConfig_t;
 
 PG_DECLARE(vtolTransConfig_t, vtolTransConfig);

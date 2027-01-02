@@ -379,7 +379,7 @@ static void performSanityChecks(void)
 
     const float actualAltitudeChange = rescueState.sensor.currentAltitudeCm - prevAltitudeCm;
     const float targetAltitudeChange = rescueState.intent.targetAltitudeCm - prevTargetAltitudeCm;
-    const float ratio = actualAltitudeChange / targetAltitudeChange;
+    const float ratio = (fabsf(targetAltitudeChange) > 1e-3f) ? (actualAltitudeChange / targetAltitudeChange) : 0.0f;
     prevAltitudeCm = rescueState.sensor.currentAltitudeCm;
     prevTargetAltitudeCm = rescueState.intent.targetAltitudeCm;
 
@@ -450,7 +450,7 @@ static void sensorUpdate(void)
     prevDistanceToHomeCm = rescueState.sensor.distanceToHomeCm;
 
     if (gpsRescueConfig()->groundSpeedCmS) {
-        const float rescueGroundspeed = gpsRescueConfig()->imuYawGain * 100.0f;
+        const float rescueGroundspeed = fmaxf(gpsRescueConfig()->imuYawGain * 100.0f, 1.0f);
         const float groundspeedErrorRatio = fabsf(rescueState.sensor.groundSpeedCmS - rescueState.sensor.velocityToHomeCmS) / rescueGroundspeed;
 
         rescueState.intent.velocityItermAttenuator = 4.0f / (groundspeedErrorRatio + 4.0f);
@@ -518,8 +518,9 @@ static void disarmOnImpact(void)
 static void descend(void)
 {
     if (newGPSData) {
+        const float descentDistM = fmaxf(rescueState.intent.descentDistanceM, 1.0f);
         const float distanceToLandingAreaM = rescueState.sensor.distanceToHomeM - (rescueState.intent.targetLandingAltitudeCm / 200.0f);
-        const float proximityToLandingArea = constrainf(distanceToLandingAreaM / rescueState.intent.descentDistanceM, 0.0f, 1.0f);
+        const float proximityToLandingArea = constrainf(distanceToLandingAreaM / descentDistM, 0.0f, 1.0f);
 
         rescueState.intent.velocityPidCutoffModifier = 2.5f - proximityToLandingArea;
         rescueState.intent.targetVelocityCmS = gpsRescueConfig()->groundSpeedCmS * proximityToLandingArea;
@@ -533,7 +534,7 @@ static void descend(void)
         rescueState.intent.velocityItermAttenuator = fminf(proximityToLandingArea, rescueState.intent.velocityItermAttenuator);
         rescueState.intent.pitchAngleLimitDeg = gpsRescueConfig()->maxRescueAngle;
 
-        const float proximityToHome = constrainf(rescueState.sensor.distanceToHomeM / rescueState.intent.descentDistanceM, 0.0f, 1.0f);
+        const float proximityToHome = constrainf(rescueState.sensor.distanceToHomeM / descentDistM, 0.0f, 1.0f);
         rescueState.intent.rollAngleLimitDeg = 0.5f * rescueState.intent.pitchAngleLimitDeg * proximityToHome;
     }
 

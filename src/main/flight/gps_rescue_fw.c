@@ -408,8 +408,8 @@ static float calculateAltitudePitch(float altErrM, bool isShuttle, bool descentA
     float targetFinalPitch = (midPitch * 100.0f) + rawPitchLimited;
 
     if (!smoothedPitchInitialized || smoothedPitchNeedsReset) {
-        smoothedPitch = (midPitch * 100.0f) + (attitude.values.pitch * 10.0f);
-        smoothedPitch = constrainf(smoothedPitch, outputMin, outputMax);
+        const float midPitchCd = midPitch * 100.0f;
+        smoothedPitch = constrainf(attitude.values.pitch * 10.0f, midPitchCd + outputMin, midPitchCd + outputMax);
         smoothedPitchInitialized = true;
         smoothedPitchNeedsReset = false;
     }
@@ -435,9 +435,10 @@ static void initShuttlePoints(void)
     float dLatMeter = (float)dLat * 111111.0f / 1e7f;
 
     float angleToHomeRad = atan2f(dLonMeter, dLatMeter);
+    const float distM = (shuttleDistance > 0.0f) ? shuttleDistance : 50.0f;
 
-    int32_t latOffset = (int32_t)(cosf(angleToHomeRad) * shuttleDistance / 111111.0f * 1e7f);
-    int32_t lonOffset = (int32_t)(sinf(angleToHomeRad) * shuttleDistance / (111111.0f * cosLat) * 1e7f);
+    int32_t latOffset = (int32_t)(cosf(angleToHomeRad) * distM / 111111.0f * 1e7f);
+    int32_t lonOffset = (int32_t)(sinf(angleToHomeRad) * distM / (111111.0f * cosLat) * 1e7f);
 
     shuttlePointB.lat = shuttlePointA.lat + latOffset;
     shuttlePointB.lon = shuttlePointA.lon + lonOffset;
@@ -1073,11 +1074,11 @@ void gpsRescueFwUpdate(void)
         if (!STATE(GPS_FIX_HOME)) {
             rescueState.failure = RESCUE_NO_HOME_POINT;
             rescueState.phase = RESCUE_DO_NOTHING;
-        } else if (rescueState.sensor.distanceToHomeM < 30.0f) {
-            rescueState.phase = RESCUE_DO_NOTHING;
         } else if (rescueState.sensor.distanceToHomeM < 5.0f &&
                    rescueState.sensor.currentAltitudeCm < rescueState.intent.targetLandingAltitudeCm) {
             rescueState.phase = RESCUE_ABORT;
+        } else if (rescueState.sensor.distanceToHomeM < 30.0f) {
+            rescueState.phase = RESCUE_DO_NOTHING;
         } else {
             initialiseRescueValues();
             // 초기 목표 귀환 고도 갱신 보장
@@ -1278,7 +1279,7 @@ static void fwPosHoldResetRuntime(void)
     fwPosHold.angle[AI_PITCH] = 0.0f;
     fwPosHold.yawRate = 0.0f;
     fwPosHold.lastYawRate = 0.0f;
-    fwPosHold.throttlePwm = (float)gpsRescueConfig()->throttleHover;
+    fwPosHold.throttlePwm = (float)gpsRescueConfigs(VTOL_PROFILE_AIRPLANE)->throttleHover;
     fwPosHold.velocityIterm = 0.0f;
     fwPosHold.altitudePitchIterm = 0.0f;
     fwPosHold.yawHeadingIterm = 0.0f;
@@ -1489,7 +1490,8 @@ void gpsRescueFwPosHoldUpdate(bool active)
     const float targetFinalPitch = (midPitch * 100.0f) + rawPitchLimited;
 
     if (!fwPosHold.smoothedPitchInitialized) {
-        fwPosHold.smoothedPitch = constrainf((midPitch * 100.0f) + (attitude.values.pitch * 10.0f), outputMin, outputMax);
+        const float midPitchCd = midPitch * 100.0f;
+        fwPosHold.smoothedPitch = constrainf(attitude.values.pitch * 10.0f, midPitchCd + outputMin, midPitchCd + outputMax);
         fwPosHold.smoothedPitchInitialized = true;
     }
     const float alpha = (2.0f * M_PIf * fwPosHold.dt * 2.0f) / (2.0f * M_PIf * fwPosHold.dt * 2.0f + 1.0f);

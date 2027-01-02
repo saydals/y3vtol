@@ -89,6 +89,18 @@ void pgResetFn_servoConfig(servoConfig_t *servoConfig)
 #ifdef SERVO4_PIN
     servoConfig->dev.ioTags[3] = IO_TAG(SERVO4_PIN);
 #endif
+#ifdef SERVO5_PIN
+    servoConfig->dev.ioTags[4] = IO_TAG(SERVO5_PIN);
+#endif
+#ifdef SERVO6_PIN
+    servoConfig->dev.ioTags[5] = IO_TAG(SERVO6_PIN);
+#endif
+#ifdef SERVO7_PIN
+    servoConfig->dev.ioTags[6] = IO_TAG(SERVO7_PIN);
+#endif
+#ifdef SERVO8_PIN
+    servoConfig->dev.ioTags[7] = IO_TAG(SERVO8_PIN);
+#endif
 }
 
 PG_REGISTER_ARRAY(servoMixerProfile_t, VTOL_PROFILE_COUNT, customServoMixerProfiles, PG_SERVO_MIXER, 1);
@@ -620,7 +632,11 @@ void writeServos(void)
 // GPS 조건 만족? (minSats 이상 + GPS Fix)
 static bool isWiggleGpsReady(void)
 {
+#if defined(USE_GPS) && defined(USE_GPS_RESCUE)
     return STATE(GPS_FIX) && (gpsSol.numSat >= gpsRescueConfig()->minSats);
+#else
+    return false;
+#endif
 }
 
 // 엘리베이터 위글 조건: GPS OK + minSats 만족

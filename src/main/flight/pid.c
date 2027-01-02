@@ -396,17 +396,16 @@ pidLevel(int axis, const pidProfile_t *pidProfile,
       if (gpsRescueFwPosHoldIsControlOk()) {
         angleFeedforward = 0.0f;
         angleTarget = gpsRescueFwPosHoldGetAngle(axis) / 100.0f; // centidegrees -> degrees
-        angleLimit = 85.0f;
       }
 #endif
     } else {
       angleFeedforward = 0.0f; // avoid PT3 lag carrying recent stick input into hold
       if (isAutopilotInControl()) {
         angleTarget = autopilotAngle[axis]; // degrees
-        angleLimit = 85.0f;
       } else {
         // Limit pilot requested angle to half maxAngle while adjusting target
         angleLimit = fminf(0.5f * autopilotConfig()->maxAngle, angleLimit);
+        angleTarget = angleLimit * currentPidSetpoint * maxSetpointRateInv;
       }
     }
   }

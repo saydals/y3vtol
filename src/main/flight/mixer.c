@@ -901,6 +901,7 @@ FAST_CODE_NOINLINE void mixTable(timeUs_t currentTimeUs)
         && !mixerRuntime.feature3dEnabled
         && !airmodeEnabled
         && !FLIGHT_MODE(GPS_RESCUE_MODE | POS_HOLD_MODE)   // disable motor_stop while GPS Rescue / Pos Hold is active
+        && !(vtolAuth->active && vtolAuth->throttleFloor > 0.0f)
         && (rcData[THROTTLE] < rxConfig()->mincheck)) {
         // motor_stop handling
         applyMotorStop();

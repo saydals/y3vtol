@@ -914,10 +914,10 @@ void changePidProfile(uint8_t pidProfileIndex)
         }
 #endif
         vtolCaptureHandoverState(prevPidProfile, pidProfileIndex);
+        loadPidProfile();
 #ifdef USE_SERVOS
         vtolNotifyTransitionStart(prevVtolProfile, nextVtolProfile, servo);
 #endif
-        loadPidProfile();
         mixerInit(mixerConfig()->mixerMode);
 #ifdef USE_SERVOS
         servosOnModeSwitch();

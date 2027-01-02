@@ -543,6 +543,8 @@ void crsfFrameFlightMode(sbuf_t *dst)
             flightMode = "!FS!";
         } else if (FLIGHT_MODE(GPS_RESCUE_MODE)) {
             flightMode = "RTH";
+        } else if (FLIGHT_MODE(POS_HOLD_MODE)) {
+            flightMode = "POSH";
         } else if (FLIGHT_MODE(PASSTHRU_MODE)) {
             flightMode = "MANU";
         } else if (FLIGHT_MODE(ANGLE_MODE)) {

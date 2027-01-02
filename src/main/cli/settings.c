@@ -1812,7 +1812,6 @@ const clivalue_t valueTable[] = {
     { "vtol_tail_ff",             VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, tail_ff) },
     { "vtol_tail_idle",           VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, tail_idle) },
     { "vtol_tail_max",            VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, tail_max) },
-    { "vtol_level_pitch",         VAR_INT16  | MASTER_VALUE, .config.minmax = { -200, 200 }, PG_VTOL_TAIL_CONFIG, offsetof(vtolTailConfig_t, level_pitch) },
 
 // PG_VTOL_TRANS_CONFIG (Y3 VTOL bidirectional transition control - shared MASTER_VALUE)
     { "vtol_mc2fw_roll_gain",      VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 200 }, PG_VTOL_TRANS_CONFIG, offsetof(vtolTransConfig_t, mc2fw_roll_gain) },
@@ -1826,6 +1825,7 @@ const clivalue_t valueTable[] = {
     { "vtol_fw2mc_min_throttle",   VAR_UINT16 | MASTER_VALUE, .config.minmaxUnsigned = { 1000, 2000 }, PG_VTOL_TRANS_CONFIG, offsetof(vtolTransConfig_t, fw2mc_min_throttle) },
     { "vtol_trans_iterm_carry",    VAR_UINT8  | MASTER_VALUE, .config.minmaxUnsigned = { 0, 100 }, PG_VTOL_TRANS_CONFIG, offsetof(vtolTransConfig_t, trans_iterm_carry) },
     { "vtol_trans_force_angle",    VAR_UINT8  | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_VTOL_TRANS_CONFIG, offsetof(vtolTransConfig_t, trans_force_angle) },
+    { "vtol_tri_force_angle",      VAR_UINT8  | MASTER_VALUE | MODE_LOOKUP, .config.lookup = { TABLE_OFF_ON }, PG_VTOL_TRANS_CONFIG, offsetof(vtolTransConfig_t, tri_force_angle) },
 
 #ifdef USE_POSITION_HOLD
 // PG_POSHOLD_CONFIG (Tricopter only; Betaflight 2025.12.5)

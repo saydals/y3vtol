@@ -527,6 +527,7 @@
 
 #if !defined(USE_ACC)
 #undef USE_GPS_RESCUE
+#undef USE_POSITION_HOLD
 #undef USE_ACRO_TRAINER
 #endif
 

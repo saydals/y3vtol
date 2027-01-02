@@ -88,7 +88,7 @@ static bool imuUpdated = false;
 #define ATTITUDE_RESET_GYRO_LIMIT 15       // 15 deg/sec - gyro limit for quiet period
 #define ATTITUDE_RESET_ACTIVE_TIME 500000  // 500ms - Time to wait for attitude to converge at high gain
 #define GPS_COG_MIN_GROUNDSPEED 100        // 1.0m/s - min groundspeed for GPS Heading reinitialisation etc
-bool canUseGPSHeading = true;
+bool canUseGPSHeading = false;
 
 static float throttleAngleScale;
 static int throttleAngleValue;
@@ -189,11 +189,7 @@ void imuConfigure(uint16_t throttle_correction_angle, uint8_t throttle_correctio
 
 void imuInit(void)
 {
-#ifdef USE_GPS
-    canUseGPSHeading = true;
-#else
     canUseGPSHeading = false;
-#endif
 
     imuComputeRotationMatrix();
 
@@ -675,6 +671,7 @@ static void imuCalculateEstimatedAttitude(timeUs_t currentTimeUs)
             // Reset the reference and reinitialize quaternion factors when GPS groundspeed > GPS_COG_MIN_GROUNDSPEED
             imuComputeQuaternionFromRPY(&qP, attitude.values.roll, attitude.values.pitch, gpsSol.groundCourse);
             gpsHeadingInitialized = true;
+            canUseGPSHeading = true;
         }
     }
 #else

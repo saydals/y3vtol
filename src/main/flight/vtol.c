@@ -65,6 +65,8 @@ PG_RESET_TEMPLATE(vtolTailConfig_t, vtolTailConfig,
 );
 
 // Y3 VTOL 양방향 전환 세부 제어 설정 (신규 PG 563: 기존 EEPROM 설정 보존)
+// 버전 0 유지: tri_force_angle 추가 시 pgLoad()가 기본값 리셋 후 MIN(size, pgSize) 복사하므로
+// 기존 12바이트 EEPROM 설정을 유지한 채 tri_force_angle만 기본값(1)으로 안전 초기화됨
 PG_REGISTER_WITH_RESET_TEMPLATE(vtolTransConfig_t, vtolTransConfig, PG_VTOL_TRANS_CONFIG, 0);
 
 PG_RESET_TEMPLATE(vtolTransConfig_t, vtolTransConfig,
@@ -79,6 +81,7 @@ PG_RESET_TEMPLATE(vtolTransConfig_t, vtolTransConfig,
     .fw2mc_min_throttle = 1000,
     .trans_iterm_carry = 100,
     .trans_force_angle = 1,
+    .tri_force_angle = 1,
 );
 
 static bool     thetaInitialized = false;
@@ -464,10 +467,15 @@ float vtolGetMotorOutputLimitBlendPercent(void)
 
 bool vtolShouldForceAngleMode(void)
 {
-    if (!vtolTransConfig()->trans_force_angle) {
+    if (!sensors(SENSOR_ACC) || FLIGHT_MODE(GPS_RESCUE_MODE)) {
         return false;
     }
-    if (!sensors(SENSOR_ACC) || FLIGHT_MODE(GPS_RESCUE_MODE)) {
+    // Y3 VTOL: 트리콥터 프로파일에서는 모드 스위치와 무관하게 ANGLE 강제 (호버 Acro/Horizon 금지)
+    // 비행기 프로파일은 전환/M3 홀드 구간의 기존 강제(trans_force_angle)만 적용
+    if (vtolTransConfig()->tri_force_angle && vtolGetActiveProfile() == VTOL_PROFILE_TRICOPTER) {
+        return true;
+    }
+    if (!vtolTransConfig()->trans_force_angle) {
         return false;
     }
     return tiltTransitionActive || vtolIsMc2FwMotorDelayActive();

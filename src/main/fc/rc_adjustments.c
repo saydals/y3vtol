@@ -280,8 +280,9 @@ static const char * const adjustmentLabels[] = {
     "LEVEL PITCH",
 };
 
+#define ADJUSTMENT_VALUE_INVALID (-32768)
 static int adjustmentRangeNameIndex = 0;
-static int adjustmentRangeValue = -1;
+static int adjustmentRangeValue = ADJUSTMENT_VALUE_INVALID;
 #endif
 
 static int applyStepAdjustment(controlRateConfig_t *controlRateConfig, uint8_t adjustmentFunction, int delta)
@@ -321,22 +322,32 @@ static int applyStepAdjustment(controlRateConfig_t *controlRateConfig, uint8_t a
         break;
     case ADJUSTMENT_LEVEL_ROLL:
 #ifdef USE_ACC
-        newValue = constrain((int)accelerometerConfig()->accelerometerTrims.values.roll + delta, -300, 300);
-        accelerometerConfigMutable()->accelerometerTrims.values.roll = (int16_t)newValue;
-        vtolMarkLevelTrimDirty();
-        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_ROLL, newValue);
+        {
+            const int16_t oldValue = accelerometerConfig()->accelerometerTrims.values.roll;
+            newValue = constrain((int)oldValue + delta, -300, 300);
+            if (newValue != oldValue) {
+                accelerometerConfigMutable()->accelerometerTrims.values.roll = (int16_t)newValue;
+                vtolMarkLevelTrimDirty();
+            }
+            blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_ROLL, newValue);
+        }
 #else
-        newValue = -1;
+        newValue = ADJUSTMENT_VALUE_INVALID;
 #endif
         break;
     case ADJUSTMENT_LEVEL_PITCH:
 #ifdef USE_ACC
-        newValue = constrain((int)accelerometerConfig()->accelerometerTrims.values.pitch + delta, -300, 300);
-        accelerometerConfigMutable()->accelerometerTrims.values.pitch = (int16_t)newValue;
-        vtolMarkLevelTrimDirty();
-        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_PITCH, newValue);
+        {
+            const int16_t oldValue = accelerometerConfig()->accelerometerTrims.values.pitch;
+            newValue = constrain((int)oldValue + delta, -300, 300);
+            if (newValue != oldValue) {
+                accelerometerConfigMutable()->accelerometerTrims.values.pitch = (int16_t)newValue;
+                vtolMarkLevelTrimDirty();
+            }
+            blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_PITCH, newValue);
+        }
 #else
-        newValue = -1;
+        newValue = ADJUSTMENT_VALUE_INVALID;
 #endif
         break;
     case ADJUSTMENT_PITCH_ROLL_RATE:
@@ -459,7 +470,7 @@ static int applyStepAdjustment(controlRateConfig_t *controlRateConfig, uint8_t a
         blackboxLogInflightAdjustmentEvent(ADJUSTMENT_HORIZON_STRENGTH, newValue);
         break;
     default:
-        newValue = -1;
+        newValue = ADJUSTMENT_VALUE_INVALID;
         break;
     };
 
@@ -504,23 +515,33 @@ static int applyAbsoluteAdjustment(controlRateConfig_t *controlRateConfig, adjus
     case ADJUSTMENT_LEVEL_ROLL:
 #ifdef USE_ACC
         // Absolute(노브) 모드: 0~600 (중심 300 = 0.0도) -> -300~+300 (-30.0도~+30.0도)
-        newValue = constrain(value - 300, -300, 300);
-        accelerometerConfigMutable()->accelerometerTrims.values.roll = (int16_t)newValue;
-        vtolMarkLevelTrimDirty();
-        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_ROLL, newValue);
+        {
+            const int16_t oldValue = accelerometerConfig()->accelerometerTrims.values.roll;
+            newValue = constrain(value - 300, -300, 300);
+            if (newValue != oldValue) {
+                accelerometerConfigMutable()->accelerometerTrims.values.roll = (int16_t)newValue;
+                vtolMarkLevelTrimDirty();
+            }
+            blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_ROLL, newValue);
+        }
 #else
-        newValue = -1;
+        newValue = ADJUSTMENT_VALUE_INVALID;
 #endif
         break;
     case ADJUSTMENT_LEVEL_PITCH:
 #ifdef USE_ACC
         // Absolute(노브) 모드: 0~600 (중심 300 = 0.0도) -> -300~+300 (-30.0도~+30.0도)
-        newValue = constrain(value - 300, -300, 300);
-        accelerometerConfigMutable()->accelerometerTrims.values.pitch = (int16_t)newValue;
-        vtolMarkLevelTrimDirty();
-        blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_PITCH, newValue);
+        {
+            const int16_t oldValue = accelerometerConfig()->accelerometerTrims.values.pitch;
+            newValue = constrain(value - 300, -300, 300);
+            if (newValue != oldValue) {
+                accelerometerConfigMutable()->accelerometerTrims.values.pitch = (int16_t)newValue;
+                vtolMarkLevelTrimDirty();
+            }
+            blackboxLogInflightAdjustmentEvent(ADJUSTMENT_LEVEL_PITCH, newValue);
+        }
 #else
-        newValue = -1;
+        newValue = ADJUSTMENT_VALUE_INVALID;
 #endif
         break;
     case ADJUSTMENT_PITCH_ROLL_RATE:
@@ -643,7 +664,7 @@ static int applyAbsoluteAdjustment(controlRateConfig_t *controlRateConfig, adjus
         blackboxLogInflightAdjustmentEvent(ADJUSTMENT_HORIZON_STRENGTH, newValue);
         break;
     default:
-        newValue = -1;
+        newValue = ADJUSTMENT_VALUE_INVALID;
         break;
     };
 
@@ -746,7 +767,7 @@ static void updateOsdAdjustmentData(int newValue, adjustmentFunction_e adjustmen
     static timeMs_t lastValueChangeMs;
 
     timeMs_t currentTimeMs = millis();
-    if (newValue != -1
+    if (newValue != ADJUSTMENT_VALUE_INVALID
         && adjustmentFunction != ADJUSTMENT_RATE_PROFILE  // Rate profile already has an OSD element
 #ifdef USE_OSD_PROFILES
         && adjustmentFunction != ADJUSTMENT_OSD_PROFILE
@@ -849,7 +870,7 @@ static void processContinuosAdjustments(controlRateConfig_t *controlRateConfig)
             adjustmentFunction != ADJUSTMENT_NONE) {
 
             if (rcData[channelIndex] != adjustmentState->lastRcData) {
-                int newValue = -1;
+                int newValue = ADJUSTMENT_VALUE_INVALID;
 
                 if (adjustmentConfig->mode == ADJUSTMENT_MODE_SELECT) {
                     int switchPositions = adjustmentConfig->data.switchPositions;
@@ -906,7 +927,7 @@ void processRcAdjustments(controlRateConfig_t *controlRateConfig)
 
 #if defined(USE_OSD) && defined(USE_OSD_ADJUSTMENTS)
     // Hide the element if there is no change
-    updateOsdAdjustmentData(-1, 0);
+    updateOsdAdjustmentData(ADJUSTMENT_VALUE_INVALID, 0);
 #endif
 }
 
